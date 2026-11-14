@@ -147,7 +147,7 @@ fn opus_end_trimming_and_10ms_frames() {
     let f = make(&ff, "ogg_opus_trim.ogg");
     let (src, ours, want, ch, rate) = decode_both(&ff, &f, &["-c:a", "libopus"]);
     // 1.2345 s is not a whole number of 10 ms packets: the last page's granule trims the end
-    let t = craft_media::ogg::OpusTiming::of(
+    let t = filmcraft_codecs::ogg_index::OpusTiming::of(
         &src.file().streams[0],
         filmcraft_codecs::audio::OpusHead::parse(&src.file().streams[0].headers[0]).unwrap().pre_skip as u32,
     );

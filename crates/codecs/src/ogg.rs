@@ -1,8 +1,8 @@
-//! Ogg audio source (`craft_media::ogg` demux): Ogg Opus with our Opus decoder and Ogg Vorbis with
-//! `rusty_vorbis` (Remade With Rust).
+//! Ogg audio source (`rff-format-ogg` demux, see [`crate::ogg_index`]): Ogg Opus with rusty-opus
+//! (surround on craft-audio) and Ogg Vorbis with `rusty_vorbis` (Remade With Rust).
 //!
 //! Opus (RFC 7845): packet positions come from granule positions and TOC durations
-//! ([`craft_media::ogg::OpusTiming`]); the pre-skip samples land before 0 and are never returned, the
+//! ([`crate::ogg_index::OpusTiming`]); the pre-skip samples land before 0 and are never returned, the
 //! final page's end trimming is applied, and random access decodes [`crate::audio::OPUS_PRE_ROLL`]
 //! of preceding packets first (so a seek gives the same samples as continuous playback).
 //!
@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use craft_media::ogg::{Codec, OggFile, OpusTiming};
+use crate::ogg_index::{Codec, OggFile, OpusTiming};
 use filmcraft_frame::{AudioBuffer, VideoFrame};
 use filmcraft_media::{AudioStreamInfo, FrameRequest, MediaError, MediaInfo, MediaKind, MediaSource, SharedSource};
 use filmcraft_time::Tick;
@@ -22,7 +22,7 @@ use crate::CodecError;
 use crate::audio::{OPUS_PRE_ROLL, OPUS_RATE, PacketDecoder, check_decoded_budget, read_resampled};
 
 pub fn sniff(head: &[u8]) -> bool {
-    craft_media::ogg::sniff(head)
+    crate::ogg_index::sniff(head)
 }
 
 struct OpusState {
@@ -47,7 +47,6 @@ enum Kind {
 
 pub struct OggSource {
     info: MediaInfo,
-    bytes: crate::Src,
     file: OggFile,
     stream: usize,
     kind: Kind,
@@ -60,7 +59,13 @@ impl OggSource {
 
     pub fn open_reader(name: &str, reader: filmcraft_media::SharedReader) -> crate::Result<Self> {
         let bytes = crate::Src(reader);
-        let file = craft_media::ogg::open(&bytes).map_err(|e| CodecError::Container(e.to_string()))?;
+        // The demuxer reads the pages once; the packets are kept (an Ogg audio file is small next
+        // to video).
+        let len = usize::try_from(bytes.0.len()).map_err(|_| CodecError::Container("Ogg: file too large".into()))?;
+        let mut all = vec![0u8; len];
+        bytes.0.read_at(0, &mut all).map_err(|e| CodecError::Container(e.to_string()))?;
+        let file = crate::ogg_index::open(&all)?;
+        drop(all);
         for w in &file.warnings {
             log::warn!("{name}: {w}");
         }
@@ -89,7 +94,7 @@ impl OggSource {
                 )
             }
             _ => {
-                let (rate, samples) = decode_vorbis(&file, &bytes, stream)?;
+                let (rate, samples) = decode_vorbis(&file, stream)?;
                 let ch = samples.len() as u32;
                 (Kind::Pcm { rate, samples }, rate, ch, "Vorbis")
             }
@@ -108,7 +113,7 @@ impl OggSource {
             start_timecode: None,
             file_size: Some(bytes.0.len()),
         };
-        Ok(Self { info, bytes, file, stream, kind })
+        Ok(Self { info, file, stream, kind })
     }
 
     /// The demuxed file.
@@ -120,7 +125,7 @@ impl OggSource {
         if let Some(p) = st.packets.get(&i) {
             return Ok(p.clone());
         }
-        let read = |k: usize| self.file.read_packet(&self.bytes, self.stream, k).map_err(|e| CodecError::Container(e.to_string()));
+        let read = |k: usize| self.file.read_packet(self.stream, k).map(<[u8]>::to_vec);
         if st.decoder.is_none() {
             st.decoder = Some(PacketDecoder::opus(head.clone())?);
         }
@@ -150,19 +155,19 @@ impl OggSource {
 }
 
 /// Decode a Vorbis stream fully, aligned to its granule positions.
-fn decode_vorbis(file: &OggFile, bytes: &crate::Src, s: usize) -> crate::Result<(u32, Vec<Vec<f32>>)> {
+fn decode_vorbis(file: &OggFile, s: usize) -> crate::Result<(u32, Vec<Vec<f32>>)> {
     let st = &file.streams[s];
     if st.headers.len() < 3 {
         return Err(CodecError::Decode("Vorbis: missing header packets".into()));
     }
-    let vi = craft_media::ogg::VorbisInfo::parse(&st.headers[0]).ok_or_else(|| CodecError::Decode("Vorbis: bad identification header".into()))?;
+    let vi = crate::ogg_index::VorbisInfo::parse(&st.headers[0]).ok_or_else(|| CodecError::Decode("Vorbis: bad identification header".into()))?;
     let extra = st.headers[..3].concat();
     let mut dec = PacketDecoder::new(crate::audio::AudioCodec::Vorbis, vi.sample_rate, Some(extra))?;
     let ch = vi.channels.max(1) as usize;
     let mut out: Vec<Vec<f32>> = vec![Vec::new(); ch];
     let mut lead: Option<i64> = None;
     for (i, p) in st.packets.iter().enumerate() {
-        let data = file.read_packet(bytes, s, i).map_err(|e| CodecError::Container(e.to_string()))?;
+        let data = file.read_packet(s, i)?;
         if let Ok(pcm) = dec.decode(&data, 0) {
             check_decoded_budget(out.iter().map(Vec::len).sum(), pcm.iter().take(ch).map(Vec::len).sum())?;
             for (c, o) in out.iter_mut().enumerate() {

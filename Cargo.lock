@@ -1990,7 +1990,6 @@ version = "0.20.1"
 name = "filmcraft-cli"
 version = "0.20.1"
 dependencies = [
- "craft-media",
  "filmcraft-automation",
  "filmcraft-codecs",
  "filmcraft-engine",
@@ -2040,6 +2039,9 @@ dependencies = [
  "image",
  "log",
  "rayon",
+ "rff-core",
+ "rff-format",
+ "rff-format-ogg",
  "rusty-opus",
  "rusty_aac",
  "rusty_flac",
@@ -5606,6 +5608,34 @@ dependencies = [
  "wayland-protocols",
  "web-sys",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rff-core"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee7ff98d65b493b650bd127beb4ab0476eb495b5a50e737952e050ccac6d07ef"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rff-format"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b3136c081ddf5bdb1a263f06fcc99756f93c51307d0da2c096f784d9322a3fcf"
+dependencies = [
+ "rff-core",
+]
+
+[[package]]
+name = "rff-format-ogg"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f73b8ffb067123ab424368e96e5235f902335776654a97f954b29b7d6e931aec"
+dependencies = [
+ "rff-core",
+ "rff-format",
 ]
 
 [[package]]

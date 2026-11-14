@@ -21,7 +21,7 @@ filmcraft-matroska = { workspace = true }
 filmcraft-mxf = { workspace = true }
 filmcraft-mpegts = { workspace = true }
 filmcraft-mpeg2v = { workspace = true }
-craft-media = { workspace = true, features = ["ogg"] }
+craft-media = { workspace = true }
 filmcraft-bitstream = { workspace = true }
 filmcraft-h264 = { workspace = true }
 filmcraft-hevc = { workspace = true }
@@ -45,6 +45,9 @@ rusty_flac = { workspace = true }
 rusty_vorbis = { workspace = true }
 rusty_aac = { workspace = true }
 rusty-opus = { workspace = true }
+rff-core = { workspace = true }
+rff-format = { workspace = true }
+rff-format-ogg = { workspace = true }
 
 [dev-dependencies]
 filmcraft-testkit = { workspace = true }
