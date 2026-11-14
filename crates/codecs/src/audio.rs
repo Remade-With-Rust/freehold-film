@@ -1,4 +1,6 @@
-//! Audio decoding: PCM directly; compressed codecs through symphonia (bootstrap, MPL-2.0 unmodified).
+//! Audio decoding: PCM directly; compressed codecs through FilmCraft's own decoders (craft-audio:
+//! AAC-LC, Opus, AC-3, MP1/MP2) and the Remade With Rust ones ([`crate::house_audio`]: MP3, FLAC,
+//! Vorbis, other AAC; ALAC on craft-audio), in place of symphonia (house swap).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -6,12 +8,8 @@ use std::sync::Arc;
 use filmcraft_frame::{AudioBuffer, VideoFrame};
 use filmcraft_media::{AudioStreamInfo, FrameRequest, MediaError, MediaInfo, MediaKind, MediaSource, SharedSource};
 use filmcraft_time::Tick;
-use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{CODEC_TYPE_AAC, CODEC_TYPE_ALAC, CODEC_TYPE_FLAC, CODEC_TYPE_MP3, CodecParameters, CodecType, Decoder, DecoderOptions};
-use symphonia::core::formats::{FormatOptions, Packet};
-use symphonia::core::io::MediaSourceStream;
-use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
+pub use crate::house_audio::AudioCodec;
+use crate::house_audio::{HouseDecoder, Quarantined};
 
 use crate::{CodecError, Result};
 
@@ -19,63 +17,11 @@ use crate::{CodecError, Result};
 #[path = "audio_panic_tests.rs"]
 mod panic_tests;
 
-/// A decoder that unwound may have partially changed its state. Keep it quarantined, including
-/// across seeks, until its owner creates a fresh decoder. Ordinary decode errors remain retryable.
-struct SymphoniaDecoder {
-    decoder: Box<dyn Decoder>,
-    failed: bool,
-}
-
-fn audio_panic(operation: &str) -> CodecError {
-    CodecError::Decode(format!("audio decoder panicked while {operation}; reopen the media to retry"))
-}
-
 /// Converts decoder panics to `CodecError::Decode` only when built with `panic = "unwind"`.
 /// The default `wasm32-unknown-unknown` target uses `panic = "abort"`, so decoder panics cannot
 /// be caught or converted. Process aborts and allocation failures that abort remain unrecoverable.
 fn guard_audio<T>(operation: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|_| audio_panic(operation))?
-}
-
-impl SymphoniaDecoder {
-    fn new(params: &CodecParameters) -> Result<Self> {
-        guard_audio("initializing Symphonia", || {
-            let decoder = symphonia::default::get_codecs().make(params, &DecoderOptions::default()).map_err(|e| CodecError::Unsupported(e.to_string()))?;
-            Ok(Self { decoder, failed: false })
-        })
-    }
-
-    fn call<T>(&mut self, operation: &str, f: impl FnOnce(&mut dyn Decoder) -> T) -> Result<T> {
-        if self.failed {
-            return Err(CodecError::Decode("audio decoder is unavailable after a panic; reopen the media to retry".into()));
-        }
-        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self.decoder.as_mut()))) {
-            Ok(result) => Ok(result),
-            Err(_) => {
-                self.failed = true;
-                Err(audio_panic(operation))
-            }
-        }
-    }
-
-    // Keep the two errors distinct: standalone imports skip ordinary corrupt packets, but must
-    // stop on a panic rather than report partially decoded audio as a successful import.
-    fn decode(&mut self, packet: &Packet) -> Result<symphonia::core::errors::Result<Vec<Vec<f32>>>> {
-        self.call("decoding a Symphonia packet", |decoder| {
-            let buf = decoder.decode(packet)?;
-            let spec = *buf.spec();
-            let ch = spec.channels.count().max(1);
-            let mut sb = SampleBuffer::<f32>::new(buf.capacity() as u64, spec);
-            sb.copy_interleaved_ref(buf);
-            let mut out = vec![Vec::with_capacity(sb.samples().len() / ch); ch];
-            for frame in sb.samples().chunks_exact(ch) {
-                for (channel, sample) in out.iter_mut().zip(frame) {
-                    channel.push(*sample);
-                }
-            }
-            Ok(out)
-        })
-    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|_| crate::house_audio::audio_panic(operation))?
 }
 
 enum Inner {
@@ -85,13 +31,14 @@ enum Inner {
     /// AAC whose configuration arrives with the first frame (ADTS / LATM).
     AacPending,
     /// MPEG audio at this rate whose layer arrives with the first frame (MP4 / QuickTime name the
-    /// codec, not the layer; layers I / II go to our decoder, layer III to symphonia's).
+    /// codec, not the layer; layers I / II go to our decoder, layer III to rusty_mp3).
     MpegPending(u32),
     /// Our own Opus decoder (always 48 kHz output; pre-skip is left to container timestamps).
     /// `order` maps output channel → decoded channel (Vorbis → WAV/SMPTE order for surround).
     Opus { dec: Box<craft_audio::opus::Decoder>, order: Option<&'static [usize]> },
-    /// Bootstrap decoders (MP3, ALAC, FLAC, HE-AAC…) via symphonia.
-    Symphonia(SymphoniaDecoder),
+    /// The Remade With Rust decoders (MP3, FLAC, Vorbis, other AAC object types) and ALAC
+    /// (craft-audio), quarantined after a panic.
+    House(Quarantined),
     /// Our AC-3 and E-AC-3 decoder (ATSC A/52, Annex E).
     Ac3(Box<craft_audio::ac3::Decoder>),
     /// Our MPEG-1/2 audio Layer I and II decoder (ISO/IEC 11172-3, 13818-3).
@@ -139,6 +86,16 @@ fn aac_to_wav_order(channel_config: u8) -> Option<&'static [usize]> {
     })
 }
 
+/// Vorbis-ordered channels (`channels` of them) to WAV/SMPTE order, for the Vorbis decoder.
+pub(crate) fn vorbis_order(channels: usize) -> Option<&'static [usize]> {
+    vorbis_to_wav_order(channels)
+}
+
+/// [`reorder`], for the house decoders.
+pub(crate) fn reorder_channels(channels: Vec<Vec<f32>>, order: Option<&[usize]>) -> Vec<Vec<f32>> {
+    reorder(channels, order)
+}
+
 /// `channels` reordered by `order` (output channel → decoded channel). A decode whose channel count
 /// does not match the order is returned unchanged.
 fn reorder(mut channels: Vec<Vec<f32>>, order: Option<&[usize]>) -> Vec<Vec<f32>> {
@@ -169,16 +126,17 @@ pub struct PacketDecoder {
 }
 
 impl PacketDecoder {
-    pub fn new(codec: CodecType, sample_rate: u32, extra: Option<Vec<u8>>) -> Result<Self> {
-        let mut p = CodecParameters::new();
-        p.for_codec(codec).with_sample_rate(sample_rate);
-        if let Some(x) = extra {
-            p.with_extra_data(x.into_boxed_slice());
-        }
-        let dec = SymphoniaDecoder::new(&p)?;
-        Ok(Self { inner: Inner::Symphonia(dec), channels: 0 })
+    /// A Remade With Rust decoder (ALAC: craft-audio's) for `codec`, configured by `extra` (see
+    /// [`AudioCodec`]). `_sample_rate` is kept for callers; the decoders take the rate from the
+    /// stream.
+    pub fn new(codec: AudioCodec, _sample_rate: u32, extra: Option<Vec<u8>>) -> Result<Self> {
+        let dec = guard_audio("initializing the audio decoder", || crate::house_audio::packet_decoder(codec, extra.as_deref()))?;
+        Ok(Self::house(dec))
     }
-    /// AAC: our decoder for AAC-LC and the AAC-LC core of HE-AAC (v1/v2); symphonia for other
+    fn house(dec: Box<dyn HouseDecoder>) -> Self {
+        Self { inner: Inner::House(Quarantined::new(dec)), channels: 0 }
+    }
+    /// AAC: our decoder for AAC-LC and the AAC-LC core of HE-AAC (v1/v2); rusty_aac for other
     /// object types. `sample_rate` is the stream's output rate: when it is twice the core rate
     /// (HE-AAC, see [`aac_output_rate`]) the decoded core is upsampled to it.
     pub fn aac(asc: &[u8], sample_rate: u32) -> Result<Self> {
@@ -186,7 +144,7 @@ impl PacketDecoder {
             let up = upsamples_core(dec.sample_rate(), sample_rate).then(|| Box::new(Upsample2x::new(dec.channels())));
             return Ok(Self { inner: Inner::Aac { dec: Box::new(dec), asc: asc.to_vec(), up }, channels: 0 });
         }
-        Self::new(CODEC_TYPE_AAC, sample_rate, Some(asc.to_vec()))
+        Self::new(AudioCodec::Aac, sample_rate, Some(asc.to_vec()))
     }
     /// Opus from an `OpusHead` (Matroska `CodecPrivate`, Ogg) or a `dOps` box payload. Output is
     /// 48 kHz; pre-skip is *not* trimmed here (Matroska `CodecDelay` / MP4 edit lists do that).
@@ -196,15 +154,14 @@ impl PacketDecoder {
         let order = if dec.head().mapping_family == 1 { vorbis_to_wav_order(channels) } else { None };
         Ok(Self { inner: Inner::Opus { dec: Box::new(dec), order }, channels })
     }
-    /// MPEG-1/2 audio layer I, II (our decoder: symphonia rejects the bit rate / mode
+    /// MPEG-1/2 audio layer I, II (our decoder: symphonia rejected the bit rate / mode
     /// combinations ISO/IEC 11172-3 does not allow, such as ffmpeg's default 384 kbit/s mono MP2)
-    /// or III (symphonia).
+    /// or III (rusty_mp3).
     pub fn mpeg_audio(layer: u8, sample_rate: u32) -> Result<Self> {
-        let codec = match layer {
-            1 | 2 => return Ok(Self { inner: Inner::Mpa(Box::default()), channels: 0 }),
-            _ => CODEC_TYPE_MP3,
-        };
-        Self::new(codec, sample_rate, None)
+        match layer {
+            1 | 2 => Ok(Self { inner: Inner::Mpa(Box::default()), channels: 0 }),
+            _ => Self::new(AudioCodec::Mp3, sample_rate, None),
+        }
     }
     /// MPEG-1/2 audio of a layer the frame headers name (see [`mpeg_audio_layer`]): MP4's
     /// `esds` object types 0x69 / 0x6B and QuickTime's `.mp3` / `.mp2` cover layers I–III alike
@@ -241,20 +198,20 @@ impl PacketDecoder {
             C::Aac(a) => Self::aac(&a.asc, if rate > 0 { rate } else { a.sample_rate }),
             C::Mp3 => Ok(Self::lazy_mpeg_audio(rate)),
             C::Ac3 { .. } | C::Eac3 { .. } => Self::ac3(),
-            C::Alac { cookie } => Self::new(CODEC_TYPE_ALAC, rate, Some(cookie.clone())),
+            C::Alac { cookie } => Self::new(AudioCodec::Alac, rate, Some(cookie.clone())),
             // the decoder needs the STREAMINFO body: `dfLa` holds it after the 4-byte block header
-            C::Flac(f) => Self::new(CODEC_TYPE_FLAC, rate, f.metadata_blocks.get(4..38).map(<[u8]>::to_vec)),
+            C::Flac(f) => Self::new(AudioCodec::Flac, rate, f.metadata_blocks.get(4..38).map(<[u8]>::to_vec)),
             C::Opus(o) => Self::opus(craft_audio::opus::OpusHead::from_dops(&o.to_bytes()).map_err(|e| CodecError::Unsupported(format!("Opus: {e}")))?),
             other => Err(CodecError::Unsupported(format!("{} audio", other.name()))),
         }
     }
     /// Decode one packet into planar channels.
-    pub fn decode(&mut self, data: &[u8], ts: u64) -> Result<Vec<Vec<f32>>> {
+    pub fn decode(&mut self, data: &[u8], _ts: u64) -> Result<Vec<Vec<f32>>> {
         if let Inner::MpegPending(rate) = self.inner {
             let layer = mpeg_audio_layer(data).ok_or_else(|| CodecError::Decode("MPEG audio: no frame header".into()))?;
             self.inner = Self::mpeg_audio(layer, rate)?.inner;
         }
-        let dec = match &mut self.inner {
+        match &mut self.inner {
             Inner::Aac { dec, up, .. } => {
                 let mut out = dec.decode(data).map_err(|e| CodecError::Decode(e.to_string()))?;
                 if let Some(up) = up {
@@ -274,7 +231,11 @@ impl PacketDecoder {
                 self.channels = out.len();
                 return Ok(out);
             }
-            Inner::Symphonia(d) => d,
+            Inner::House(d) => {
+                let out = d.decode(data)?;
+                self.channels = out.len();
+                return Ok(out);
+            }
             Inner::AacPending => return Err(CodecError::Decode("AAC: no configuration yet".into())),
             Inner::MpegPending(_) => return Err(CodecError::Decode("MPEG audio: no frame header".into())),
             Inner::Ac3(d) => {
@@ -324,11 +285,7 @@ impl PacketDecoder {
                 self.channels = out.len();
                 return Ok(out);
             }
-        };
-        let pkt = Packet::new_from_slice(0, ts, 0, data);
-        let out = dec.decode(&pkt)?.map_err(|e| CodecError::Decode(e.to_string()))?;
-        self.channels = out.len();
-        Ok(out)
+        }
     }
     pub fn reset(&mut self) {
         match &mut self.inner {
@@ -342,15 +299,8 @@ impl PacketDecoder {
             }
             Inner::Mpa(d) => d.reset(),
             Inner::Opus { dec, .. } => dec.reset(),
-            Inner::Symphonia(d) => {
-                // The legacy reset API cannot return an error. Log it now and keep the failure
-                // latched so the next decode reports it to the caller as well.
-                if !d.failed
-                    && let Err(error) = d.call("resetting Symphonia", |decoder| decoder.reset())
-                {
-                    log::error!("{error}");
-                }
-            }
+            // A panic while resetting is logged and latched, so the next decode reports it too.
+            Inner::House(d) => d.reset(),
             Inner::Ac3(d) => d.reset(),
             Inner::AacPending | Inner::MpegPending(_) => {}
         }
@@ -871,16 +821,18 @@ pub struct AudioFileSource {
 
 impl AudioFileSource {
     pub fn decode(name: &str, bytes: Arc<[u8]>) -> Result<Self> {
-        Self::decode_with(name, bytes, SymphoniaDecoder::new)
+        Self::decode_with(name, bytes, |d| Ok(Quarantined::new(d)))
     }
 
-    fn decode_with(name: &str, bytes: Arc<[u8]>, make_decoder: impl FnOnce(&CodecParameters) -> Result<SymphoniaDecoder>) -> Result<Self> {
+    /// `wrap` makes the packet decoder of the formats decoded packet by packet here (AIFF); tests
+    /// put a fault injector there.
+    fn decode_with(name: &str, bytes: Arc<[u8]>, wrap: impl FnOnce(Box<dyn HouseDecoder>) -> Result<Quarantined>) -> Result<Self> {
         // Probing, demuxing, decoder construction and sample conversion can all see hostile input.
         // Everything owned by this attempt is discarded if it unwinds; no partial source escapes.
-        guard_audio(&format!("opening {name}"), || Self::decode_inner(name, bytes, make_decoder))
+        guard_audio(&format!("opening {name}"), || Self::decode_inner(name, bytes, wrap))
     }
 
-    fn decode_inner(name: &str, bytes: Arc<[u8]>, make_decoder: impl FnOnce(&CodecParameters) -> Result<SymphoniaDecoder>) -> Result<Self> {
+    fn decode_inner(name: &str, bytes: Arc<[u8]>, wrap: impl FnOnce(Box<dyn HouseDecoder>) -> Result<Quarantined>) -> Result<Self> {
         let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
         if matches!(ext.as_str(), "mp2" | "mp3")
             && let Some((layer, rate, samples)) = decode_mpeg_layer12(&bytes)
@@ -913,50 +865,36 @@ impl AudioFileSource {
             };
             return Ok(Self { info, rate, samples });
         }
-        let mss = MediaSourceStream::new(Box::new(std::io::Cursor::new(bytes.clone())), Default::default());
-        let mut hint = Hint::new();
-        hint.with_extension(&ext);
-        // gapless: trim the encoder delay/padding that MP3 (LAME/Xing tag) files declare, so audio lands on the timeline where other editors put it.
-        // MP3 only: the other formats' timing (AAC priming in MP4 edit lists, …) is handled elsewhere and checked against ffmpeg.
-        let fmt_opts = FormatOptions { enable_gapless: ext == "mp3", ..FormatOptions::default() };
-        let probed =
-            symphonia::default::get_probe().format(&hint, mss, &fmt_opts, &MetadataOptions::default()).map_err(|e| CodecError::Unsupported(e.to_string()))?;
-        let mut format = probed.format;
-        let track = format.default_track().ok_or_else(|| CodecError::Unsupported("no audio track".into()))?.clone();
-        let rate = track.codec_params.sample_rate.unwrap_or(48_000);
-        let mut dec = make_decoder(&track.codec_params)?;
-        let mut samples: Vec<Vec<f32>> = Vec::new();
-        while let Ok(pkt) = format.next_packet() {
-            if pkt.track_id() != track.id {
-                continue;
-            }
-            let Ok(channels) = dec.decode(&pkt)? else { continue };
-            if samples.is_empty() {
-                samples = vec![Vec::new(); channels.len()];
-            }
-            let add: usize = channels.iter().map(Vec::len).sum();
-            check_decoded_budget(samples.iter().map(Vec::len).sum(), add)?;
-            for (out, channel) in samples.iter_mut().zip(channels) {
-                out.extend(channel);
-            }
-        }
-        if samples.is_empty() {
+        // The Remade With Rust decoders, by what the bytes hold (as symphonia's probe chose):
+        // FLAC, FLAC in Ogg, AIFF / AIFF-C, else MP3. MP3 is trimmed by its LAME/Xing tag
+        // (gapless), so audio lands on the timeline where other editors put it; MP3 only: the
+        // other formats' timing (AAC priming in MP4 edit lists, …) is handled elsewhere.
+        let b: &[u8] = &bytes;
+        let id3 = id3v2_len(b).min(b.len());
+        let (rate, samples, codec, bits_per_sample) = if b[id3..].starts_with(b"fLaC") {
+            let (rate, bits, s) = crate::house_audio::decode_flac_file(&b[id3..])?;
+            (rate, s, "FLAC".to_string(), Some(bits))
+        } else if b.starts_with(b"OggS") {
+            let (rate, bits, s) = crate::house_audio::decode_ogg_flac(b)?;
+            (rate, s, "FLAC".to_string(), Some(bits))
+        } else if b.starts_with(b"FORM") {
+            let a = crate::house_audio::decode_aiff(b, wrap)?;
+            (a.rate, a.samples, a.codec.to_string(), a.bits_per_sample)
+        } else {
+            let (rate, s) = crate::house_audio::decode_mp3_file(b, id3, ext == "mp3")?;
+            (rate, s, "MP3".to_string(), None)
+        };
+        let rate = if rate == 0 { 48_000 } else { rate };
+        if samples.is_empty() || samples[0].is_empty() {
             return Err(CodecError::Decode("no audio decoded".into()));
         }
         let frames = samples[0].len();
-        let codec_name =
-            symphonia::default::get_codecs().get_codec(track.codec_params.codec).map(|d| d.short_name.to_uppercase()).unwrap_or_else(|| ext.to_uppercase());
         let info = MediaInfo {
             name: name.to_string(),
             kind: MediaKind::AudioOnly,
             duration: Tick::from_units(frames as i64, rate as i64),
             video: None,
-            audio_streams: vec![AudioStreamInfo {
-                sample_rate: rate,
-                channels: samples.len() as u32,
-                codec: codec_name,
-                bits_per_sample: track.codec_params.bits_per_sample,
-            }],
+            audio_streams: vec![AudioStreamInfo { sample_rate: rate, channels: samples.len() as u32, codec, bits_per_sample }],
             container: ext.to_uppercase(),
             start_timecode: None,
             file_size: Some(bytes.len() as u64),

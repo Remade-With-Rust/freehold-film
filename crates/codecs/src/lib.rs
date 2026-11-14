@@ -25,6 +25,7 @@ pub mod apv;
 pub mod audio;
 pub mod avi;
 pub mod gop;
+mod house_audio;
 pub mod hw;
 mod hw_frame;
 pub mod mkv;

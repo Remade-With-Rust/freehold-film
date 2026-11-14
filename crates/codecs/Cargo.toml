@@ -37,8 +37,11 @@ log = { workspace = true }
 # Decode timing counters (`gop_stats`); std's Instant panics on wasm32.
 web-time = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
-# Bootstrap audio decoding (MPL-2.0, used unmodified); replaced by own decoders over time.
-symphonia = { version = "0.5.5", default-features = false, features = ["aac", "mp1", "mp2", "mp3", "flac", "alac", "pcm", "wav", "aiff", "ogg", "vorbis", "isomp4"] }
+# Remade With Rust audio decoders, in place of symphonia (house swap; see src/house_audio.rs).
+rusty_mp3 = { workspace = true }
+rusty_flac = { workspace = true }
+rusty_vorbis = { workspace = true }
+rusty_aac = { workspace = true }
 
 [dev-dependencies]
 filmcraft-testkit = { workspace = true }

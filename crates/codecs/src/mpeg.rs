@@ -6,7 +6,7 @@
 //!   GOP-aware random access ([`crate::gop`]). Frames are presented in display order, from the
 //!   first random-access picture; display order comes from the PTS (or, without timestamps, the
 //!   GOP and temporal reference). Leading pictures of an open GOP decode from the previous GOP.
-//! - Audio: MPEG audio layers I-III (symphonia), AAC in ADTS or LATM (our decoder), AC-3 (our
+//! - Audio: MPEG audio layers I-II (our decoder) and III (rusty_mp3), AAC in ADTS or LATM (our decoder), AC-3 (our
 //!   decoder), Blu-ray / AVCHD and DVD LPCM. Every audio PID is a stream (capped). Audio frames
 //!   are placed on the timeline from their PTS relative to the first video frame,
 //!   sample-contiguously (re-anchored only at gaps).

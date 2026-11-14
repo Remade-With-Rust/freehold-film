@@ -14,6 +14,13 @@ repository = "https://github.com/storytold/filmcraft"
 # Remade With Rust: pure-Rust allocator (a double free aborts instead of handing one block to
 # two owners). Each program declares it once, in apps/*/src/main.rs; libraries never do.
 rusty_alloc-api = "2.2.7"
+# Remade With Rust audio codecs (pure Rust), at SoundCraft's and DeckCraft's versions, in place of
+# symphonia: MP3 (rusty_mp3), FLAC (rusty_flac), Vorbis (rusty_vorbis), AAC object types craft-audio
+# doesn't decode (rusty_aac). ALAC stays on craft-audio: there is no house ALAC decoder yet.
+rusty_mp3 = "1.0.5"
+rusty_flac = "0.2.2"
+rusty_vorbis = "0.1.2"
+rusty_aac = "2.0.1"
 # internal
 filmcraft-time = { path = "crates/time" }
 filmcraft-geom = { path = "crates/geom" }
@@ -72,10 +79,10 @@ rayon = "1"
 proptest = "1"
 roxmltree = "0.21"
 craft-docpath = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "b72cb4d68ca09cf067f144afc1f13abe1e82e1ed" }
-# The audio codecs (AAC, AC-3, FLAC, MP1/MP2, Opus) and the containers come from craft-libs. Both
+# The audio codecs (AAC, AC-3, FLAC encode, MP1/MP2, Opus, ALAC) and the containers come from craft-libs. Both
 # are on one commit, so the types they share (CodecParams, ByteSource) are the same.
 craft-media = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "b72cb4d68ca09cf067f144afc1f13abe1e82e1ed", default-features = false }
-craft-audio = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "b72cb4d68ca09cf067f144afc1f13abe1e82e1ed", default-features = false, features = ["aac-decode", "aac-encode", "rayon", "ac3-decode", "mpa-decode", "opus-decode", "flac-encode"] }
+craft-audio = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "b72cb4d68ca09cf067f144afc1f13abe1e82e1ed", default-features = false, features = ["aac-decode", "aac-encode", "rayon", "ac3-decode", "mpa-decode", "opus-decode", "flac-encode", "alac-decode"] }
 
 # ui
 # Shared frontend components; keep this dependency above the engine boundary.

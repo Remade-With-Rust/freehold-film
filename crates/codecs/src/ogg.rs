@@ -1,5 +1,5 @@
-//! Ogg audio source (`craft_media::ogg` demux): Ogg Opus with our Opus decoder and Ogg Vorbis with the
-//! bootstrap Vorbis decoder.
+//! Ogg audio source (`craft_media::ogg` demux): Ogg Opus with our Opus decoder and Ogg Vorbis with
+//! `rusty_vorbis` (Remade With Rust).
 //!
 //! Opus (RFC 7845): packet positions come from granule positions and TOC durations
 //! ([`craft_media::ogg::OpusTiming`]); the pre-skip samples land before 0 and are never returned, the
@@ -151,15 +151,13 @@ impl OggSource {
 
 /// Decode a Vorbis stream fully, aligned to its granule positions.
 fn decode_vorbis(file: &OggFile, bytes: &crate::Src, s: usize) -> crate::Result<(u32, Vec<Vec<f32>>)> {
-    use symphonia::core::codecs::CODEC_TYPE_VORBIS;
     let st = &file.streams[s];
     if st.headers.len() < 3 {
         return Err(CodecError::Decode("Vorbis: missing header packets".into()));
     }
     let vi = craft_media::ogg::VorbisInfo::parse(&st.headers[0]).ok_or_else(|| CodecError::Decode("Vorbis: bad identification header".into()))?;
-    let mut extra = st.headers[0].clone();
-    extra.extend_from_slice(&st.headers[2]);
-    let mut dec = PacketDecoder::new(CODEC_TYPE_VORBIS, vi.sample_rate, Some(extra))?;
+    let extra = st.headers[..3].concat();
+    let mut dec = PacketDecoder::new(crate::audio::AudioCodec::Vorbis, vi.sample_rate, Some(extra))?;
     let ch = vi.channels.max(1) as usize;
     let mut out: Vec<Vec<f32>> = vec![Vec::new(); ch];
     let mut lead: Option<i64> = None;
