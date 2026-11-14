@@ -11,7 +11,6 @@ use std::sync::Arc;
 
 use filmcraft_frame::VideoFrame;
 use filmcraft_time::{FrameRate, TICKS_PER_SECOND, Tick};
-use image::metadata::Orientation;
 
 use crate::{FrameRequest, MediaError, MediaInfo, MediaKind, MediaSource, Result, VideoStreamInfo};
 
@@ -63,11 +62,17 @@ pub fn decode_raster(name: &str, bytes: &[u8]) -> Result<Raster> {
     if ycbcr_tiff::sniff(bytes) {
         return ycbcr_tiff::decode(name, bytes);
     }
-    check_pixel_count(name, bytes)?;
-    let orientation = exif_orientation(bytes);
     // PNG, JPEG, GIF and WebP with the Remade With Rust codecs (filmcraft-picture); TIFF and BMP
-    // through image.
-    let mut img = filmcraft_picture::load(bytes).map_err(|e| MediaError::Decode(format!("{name}: {e}")))?;
+    // through image. One read of the header gives the size check, the orientation and the pixels.
+    let mut size = (0, 0);
+    let mut accept = |w: u32, h: u32| {
+        size = (w, h);
+        u64::from(w) * u64::from(h) <= MAX_PIXELS
+    };
+    let decoded = filmcraft_picture::decode_oriented(bytes, &image::Limits::default(), &mut accept).map_err(|e| MediaError::Decode(format!("{name}: {e}")))?;
+    let Some((mut img, orientation)) = decoded else {
+        return Err(MediaError::Unsupported(format!("{name}: picture of {} x {} pixels is too large", size.0, size.1)));
+    };
     let has_alpha = img.color().has_alpha();
     img.apply_orientation(orientation);
     let rgba = img.into_rgba8();
@@ -78,22 +83,6 @@ pub fn decode_raster(name: &str, bytes: &[u8]) -> Result<Raster> {
 /// Most pixels a decoded still may have: 1 GiB of RGBA, as the other raster decoders allow. The
 /// image crate's own allocation limit covers the native decode only, not the RGBA copy made after it.
 const MAX_PIXELS: u64 = 1 << 28;
-
-/// Refuse a picture whose header (read without decoding pixels) declares more than [`MAX_PIXELS`].
-fn check_pixel_count(name: &str, bytes: &[u8]) -> Result<()> {
-    let dims = filmcraft_picture::dimensions(bytes).ok();
-    match dims {
-        Some((w, h)) if u64::from(w) * u64::from(h) > MAX_PIXELS => Err(MediaError::Unsupported(format!("{name}: picture of {w} x {h} pixels is too large"))),
-        _ => Ok(()),
-    }
-}
-
-/// The EXIF Orientation of a JPEG, PNG, WebP or TIFF, from its headers alone (no pixels are
-/// decoded; the probe's copy of the file is gone before the real decode starts). A missing,
-/// unknown or unreadable value means no transform: a damaged tag never fails an import.
-fn exif_orientation(bytes: &[u8]) -> Orientation {
-    filmcraft_picture::orientation(bytes).unwrap_or(Orientation::NoTransforms)
-}
 
 pub struct StillSource {
     info: MediaInfo,

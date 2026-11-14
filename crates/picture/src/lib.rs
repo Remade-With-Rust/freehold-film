@@ -134,6 +134,72 @@ pub fn png_exif(data: &[u8], before_pixels: bool) -> Option<&[u8]> {
     None
 }
 
+/// [`decode`] of a picture of any format `image` reads, together with its EXIF orientation, from one
+/// read of its header: `accept(width, height)` sees the header's size before any pixel is decoded,
+/// and `Ok(None)` is returned when it refuses. The replacement for asking the header for the size,
+/// then for the orientation, then decoding (three reads of the same header).
+pub fn decode_oriented(data: &[u8], limits: &Limits, accept: &mut dyn FnMut(u32, u32) -> bool) -> ImageResult<Option<(DynamicImage, image::metadata::Orientation)>> {
+    use image::metadata::Orientation;
+    let none = Orientation::NoTransforms;
+    match format(data) {
+        Some(ImageFormat::Png) => {
+            let reader = png_reader(data, limits)?;
+            if !accept(reader.info().width, reader.info().height) {
+                return Ok(None);
+            }
+            let orientation = png_exif(data, true).and_then(Orientation::from_exif_chunk).unwrap_or(none);
+            Ok(Some((png_pixels(reader, limits)?, orientation)))
+        }
+        Some(ImageFormat::Gif) => {
+            let dec = gif_reader(data)?;
+            if !accept(u32::from(dec.width()), u32::from(dec.height())) {
+                return Ok(None);
+            }
+            Ok(Some((gif_canvas(dec, limits)?, none)))
+        }
+        Some(ImageFormat::WebP) => {
+            let mut dec = rusty_webp::WebPDecoder::new(Cursor::new(data)).map_err(|e| decoding(ImageFormat::WebP, e))?;
+            let (w, h) = dec.dimensions();
+            if !accept(w, h) {
+                return Ok(None);
+            }
+            let orientation = dec.exif_metadata().ok().flatten().and_then(|e| Orientation::from_exif_chunk(&e)).unwrap_or(none);
+            Ok(Some((webp_pixels(dec, limits)?, orientation)))
+        }
+        Some(ImageFormat::Jpeg) => {
+            let mut dec = rusty_jpeg::decode::Decoder::new(data);
+            let head = dec.read_info().ok().and_then(|()| dec.info()).map(|i| (u32::from(i.width), u32::from(i.height), dec.exif_data().and_then(Orientation::from_exif_chunk)));
+            match head {
+                Some((w, h, orientation)) => {
+                    if !accept(w, h) {
+                        return Ok(None);
+                    }
+                    Ok(Some((decode_jpeg(data, limits)?, orientation.unwrap_or(none))))
+                }
+                // a header rusty_jpeg refuses: image's decoder (zune-jpeg), as decode_jpeg falls back
+                None => image_oriented(data, limits, accept),
+            }
+        }
+        Some(_) => image_oriented(data, limits, accept),
+        None => Err(unknown_format()),
+    }
+}
+
+/// [`decode_oriented`] for the formats `image` reads itself (one decoder for size, orientation
+/// and pixels).
+fn image_oriented(data: &[u8], limits: &Limits, accept: &mut dyn FnMut(u32, u32) -> bool) -> ImageResult<Option<(DynamicImage, image::metadata::Orientation)>> {
+    use image::ImageDecoder;
+    let mut reader = image_reader(data)?;
+    reader.limits(limits.clone());
+    let mut dec = reader.into_decoder()?;
+    let (w, h) = dec.dimensions();
+    if !accept(w, h) {
+        return Ok(None);
+    }
+    let orientation = dec.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    Ok(Some((DynamicImage::from_decoder(dec)?, orientation)))
+}
+
 /// The colour type `image` 0.25's decoder reported for the picture (before any conversion).
 pub fn color_type(data: &[u8]) -> ImageResult<ColorType> {
     use rusty_png::BitDepth;
@@ -325,8 +391,12 @@ fn buffer<P: Pixel>(width: u32, height: u32, data: Vec<P::Subpixel>) -> ImageRes
 
 /// A PNG (only) within `limits`, as `image` decoded it.
 fn decode_png(data: &[u8], limits: &Limits) -> ImageResult<DynamicImage> {
+    png_pixels(png_reader(data, limits)?, limits)
+}
+
+/// The pixels of a PNG whose header `reader` has read.
+fn png_pixels(mut reader: rusty_png::Reader<Cursor<&[u8]>>, limits: &Limits) -> ImageResult<DynamicImage> {
     use rusty_png::{BitDepth, ColorType};
-    let mut reader = png_reader(data, limits)?;
     let (color, depth) = reader.output_color_type();
     let (width, height) = (reader.info().width, reader.info().height);
     check_limits(limits, width, height, reader.output_buffer_size() as u64)?;
@@ -357,16 +427,28 @@ fn decode_png(data: &[u8], limits: &Limits) -> ImageResult<DynamicImage> {
 /// the frame at its offset, transparent black around it, transparent pixels keeping their
 /// palette colour with alpha 0.
 fn decode_gif(data: &[u8], limits: &Limits) -> ImageResult<DynamicImage> {
-    let gif = |e: rusty_gif::DecodingError| decoding(ImageFormat::Gif, e);
+    gif_canvas(gif_reader(data)?, limits)
+}
+
+fn gif_reader(data: &[u8]) -> ImageResult<rusty_gif::Decoder<Cursor<&[u8]>>> {
     let mut opts = rusty_gif::DecodeOptions::new();
     opts.set_color_output(rusty_gif::ColorOutput::RGBA);
-    let mut dec = opts.read_info(Cursor::new(data)).map_err(gif)?;
+    opts.read_info(Cursor::new(data)).map_err(|e| decoding(ImageFormat::Gif, e))
+}
+
+/// The first frame of a GIF whose header `dec` has read, on its full canvas.
+fn gif_canvas(mut dec: rusty_gif::Decoder<Cursor<&[u8]>>, limits: &Limits) -> ImageResult<DynamicImage> {
+    let gif = |e: rusty_gif::DecodingError| decoding(ImageFormat::Gif, e);
     let (width, height) = (u32::from(dec.width()), u32::from(dec.height()));
     check_limits(limits, width, height, u64::from(width) * u64::from(height) * 4)?;
     let (cw, ch) = (width as usize, height as usize);
-    let mut canvas = vec![0u8; cw * ch * 4];
     let frame = dec.read_next_frame().map_err(gif)?.ok_or_else(|| decoding(ImageFormat::Gif, "GIF without a frame"))?;
     let (fl, ft, fw) = (usize::from(frame.left), usize::from(frame.top), usize::from(frame.width));
+    // A frame that is the whole canvas is the picture: no canvas to fill and copy into.
+    if (fl, ft, fw, usize::from(frame.height)) == (0, 0, cw, ch) && frame.buffer.len() == cw * ch * 4 {
+        return Ok(DynamicImage::ImageRgba8(buffer::<Rgba<u8>>(width, height, frame.buffer.to_vec())?));
+    }
+    let mut canvas = vec![0u8; cw * ch * 4];
     if fw > 0 {
         for (y, row) in frame.buffer.chunks_exact(fw * 4).enumerate() {
             let cy = ft + y;
@@ -385,8 +467,12 @@ fn decode_gif(data: &[u8], limits: &Limits) -> ImageResult<DynamicImage> {
 
 /// A WebP (still, or an animation's first frame): RGBA with alpha, RGB without.
 fn decode_webp(data: &[u8], limits: &Limits) -> ImageResult<DynamicImage> {
+    webp_pixels(rusty_webp::WebPDecoder::new(Cursor::new(data)).map_err(|e| decoding(ImageFormat::WebP, e))?, limits)
+}
+
+/// The pixels of a WebP whose header `dec` has read.
+fn webp_pixels(mut dec: rusty_webp::WebPDecoder<Cursor<&[u8]>>, limits: &Limits) -> ImageResult<DynamicImage> {
     let webp = |e: rusty_webp::DecodingError| decoding(ImageFormat::WebP, e);
-    let mut dec = rusty_webp::WebPDecoder::new(Cursor::new(data)).map_err(webp)?;
     let (width, height) = dec.dimensions();
     let alpha = dec.has_alpha();
     let len = dec.output_buffer_size().ok_or_else(|| limit(LimitErrorKind::InsufficientMemory))?;
