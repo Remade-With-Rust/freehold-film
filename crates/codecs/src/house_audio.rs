@@ -977,3 +977,244 @@ pub(crate) fn decode_aiff(b: &[u8], wrap: impl FnOnce(Box<dyn HouseDecoder>) -> 
     }
     Ok(Aiff { rate, codec, bits_per_sample, samples: sink.into_planar() })
 }
+
+// ---------------------------------------------------------------------------------------------
+// Opus (rusty-opus)
+
+/// An Opus stream's identification header (RFC 7845 §5.1), from Ogg's `OpusHead`, Matroska's
+/// `CodecPrivate` or MP4's `dOps` box: the fields decoding needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpusHead {
+    /// Output channel count (1..=255).
+    pub channels: usize,
+    /// Samples (at 48 kHz) to discard from the start of the decoded stream.
+    pub pre_skip: u16,
+    /// Sample rate of the original input (informational only).
+    pub input_sample_rate: u32,
+    /// Output gain in Q7.8 dB.
+    pub output_gain: i16,
+    /// Channel mapping family (0: mono/stereo, 1: Vorbis order surround, 255: unspecified order).
+    pub mapping_family: u8,
+    /// Number of elementary streams.
+    pub streams: usize,
+    /// Number of coupled (stereo) streams; these come first.
+    pub coupled_streams: usize,
+    /// Output channel → decoded channel index (255 = silence).
+    pub mapping: Vec<u8>,
+}
+
+fn opus_err(m: &str) -> CodecError {
+    CodecError::Unsupported(format!("Opus: {m}"))
+}
+
+impl OpusHead {
+    /// A family-0 header for plain mono or stereo (no header present).
+    pub fn simple(channels: usize) -> Result<OpusHead> {
+        if !(1..=2).contains(&channels) {
+            return Err(opus_err("family 0 supports 1 or 2 channels"));
+        }
+        Ok(OpusHead {
+            channels,
+            pre_skip: 0,
+            input_sample_rate: 48_000,
+            output_gain: 0,
+            mapping_family: 0,
+            streams: 1,
+            coupled_streams: channels - 1,
+            mapping: (0..channels as u8).collect(),
+        })
+    }
+
+    /// An `OpusHead` packet (little-endian fields).
+    pub fn parse(data: &[u8]) -> Result<OpusHead> {
+        if data.len() < 19 || &data[..8] != b"OpusHead" {
+            return Err(opus_err("missing OpusHead magic"));
+        }
+        if data[8] >> 4 != 0 {
+            return Err(opus_err("OpusHead major version"));
+        }
+        Self::build(
+            usize::from(data[9]),
+            u16::from_le_bytes([data[10], data[11]]),
+            u32::from_le_bytes([data[12], data[13], data[14], data[15]]),
+            i16::from_le_bytes([data[16], data[17]]),
+            data[18],
+            &data[19..],
+        )
+    }
+
+    /// The header as an `OpusHead` packet.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut v = b"OpusHead".to_vec();
+        v.push(1);
+        v.push(self.channels as u8);
+        v.extend(self.pre_skip.to_le_bytes());
+        v.extend(self.input_sample_rate.to_le_bytes());
+        v.extend(self.output_gain.to_le_bytes());
+        v.push(self.mapping_family);
+        if self.mapping_family != 0 {
+            v.push(self.streams as u8);
+            v.push(self.coupled_streams as u8);
+            v.extend(&self.mapping);
+        }
+        v
+    }
+
+    /// The payload of an ISO BMFF `dOps` box (big-endian fields).
+    pub fn from_dops(data: &[u8]) -> Result<OpusHead> {
+        if data.len() < 11 {
+            return Err(opus_err("dOps too short"));
+        }
+        if data[0] != 0 {
+            return Err(opus_err("dOps version"));
+        }
+        Self::build(
+            usize::from(data[1]),
+            u16::from_be_bytes([data[2], data[3]]),
+            u32::from_be_bytes([data[4], data[5], data[6], data[7]]),
+            i16::from_be_bytes([data[8], data[9]]),
+            data[10],
+            &data[11..],
+        )
+    }
+
+    fn build(channels: usize, pre_skip: u16, input_sample_rate: u32, output_gain: i16, family: u8, rest: &[u8]) -> Result<OpusHead> {
+        if channels == 0 {
+            return Err(opus_err("zero channels"));
+        }
+        if family == 0 {
+            return Ok(OpusHead { output_gain, pre_skip, input_sample_rate, ..Self::simple(channels)? });
+        }
+        if family == 3 {
+            return Err(opus_err("channel mapping family 3 (projection)"));
+        }
+        let cut = || opus_err("mapping table cut short");
+        let streams = usize::from(*rest.first().ok_or_else(cut)?);
+        let coupled_streams = usize::from(*rest.get(1).ok_or_else(cut)?);
+        let mapping = rest.get(2..2 + channels).ok_or_else(cut)?.to_vec();
+        if streams == 0 || coupled_streams > streams || streams + coupled_streams > 255 {
+            return Err(opus_err("bad stream counts"));
+        }
+        if mapping.iter().any(|&m| m != 255 && usize::from(m) >= streams + coupled_streams) {
+            return Err(opus_err("mapping beyond the decoded channels"));
+        }
+        Ok(OpusHead { channels, pre_skip, input_sample_rate, output_gain, mapping_family: family, streams, coupled_streams, mapping })
+    }
+}
+
+/// Duration in 48 kHz samples of one frame of a packet with this TOC byte (RFC 6716 §3.1).
+pub fn opus_frame_samples_48k(toc: u8) -> usize {
+    let config = toc >> 3;
+    match config {
+        // SILK-only NB/MB/WB: 10, 20, 40, 60 ms
+        0..=11 => [480, 960, 1920, 2880][usize::from(config & 3)],
+        // Hybrid SWB/FB: 10, 20 ms
+        12..=15 => [480, 960][usize::from(config & 1)],
+        // CELT-only: 2.5, 5, 10, 20 ms
+        _ => [120, 240, 480, 960][usize::from(config & 3)],
+    }
+}
+
+/// The longest Opus packet, 120 ms at 48 kHz.
+const OPUS_MAX_FRAME: usize = 5760;
+
+enum OpusKind {
+    Single(Box<rusty_opus::OpusDecoder>),
+    Multi(Box<rusty_opus::multistream::OpusMSDecoder>),
+}
+
+/// Opus with `rusty-opus` (Remade With Rust) at 48 kHz: mono/stereo, and Vorbis-order surround
+/// (mapping family 1, not used yet: see `Inner::OpusCraft`) when the header's stream layout is the
+/// standard one `rusty-opus` builds.
+/// Output is planar in the header's channel order, with the header's output gain applied. A
+/// packet that doesn't decode is concealed (packet-loss concealment), keeping its timing.
+pub(crate) struct OpusPackets {
+    head: OpusHead,
+    dec: OpusKind,
+    buf: Vec<f32>,
+    gain: f32,
+    last_frame: usize,
+}
+
+impl OpusPackets {
+    pub(crate) fn new(head: OpusHead) -> Result<Self> {
+        let dec = Self::make(&head)?;
+        let gain = if head.output_gain == 0 { 1.0 } else { 10f32.powf(f32::from(head.output_gain) / (20.0 * 256.0)) };
+        Ok(Self { buf: vec![0.0; OPUS_MAX_FRAME * head.channels], head, dec, gain, last_frame: 960 })
+    }
+
+    fn make(head: &OpusHead) -> Result<OpusKind> {
+        let e = |x: rusty_opus::Error| opus_err(&x.to_string());
+        if head.mapping_family == 0 {
+            return Ok(OpusKind::Single(Box::new(rusty_opus::OpusDecoder::new(48_000, head.channels).map_err(e)?)));
+        }
+        let layout = rusty_opus::multistream::ChannelLayout::surround(head.channels, i32::from(head.mapping_family)).map_err(e)?;
+        if layout.nb_streams != head.streams || layout.nb_coupled_streams != head.coupled_streams || layout.mapping != head.mapping {
+            return Err(opus_err("a multistream layout rusty-opus doesn't decode (non-standard stream mapping)"));
+        }
+        Ok(OpusKind::Multi(Box::new(rusty_opus::multistream::OpusMSDecoder::new(48_000, head.channels, i32::from(head.mapping_family)).map_err(e)?)))
+    }
+
+    /// The header this decoder was made from.
+    pub(crate) fn head(&self) -> &OpusHead {
+        &self.head
+    }
+
+    fn run(&mut self, data: &[u8], frame: usize) -> std::result::Result<usize, rusty_opus::Error> {
+        match &mut self.dec {
+            OpusKind::Single(d) => d.decode(data, frame, &mut self.buf),
+            OpusKind::Multi(d) => d.decode(data, frame, &mut self.buf),
+        }
+    }
+}
+
+impl HouseDecoder for OpusPackets {
+    fn decode(&mut self, packet: &[u8]) -> Result<Vec<Vec<f32>>> {
+        let n = match self.run(packet, OPUS_MAX_FRAME) {
+            Ok(n) => n,
+            // concealed like a lost packet (keeps timing and decoder state)
+            Err(_) => {
+                let frame = self.last_frame;
+                self.run(&[], frame).map_err(|e| CodecError::Decode(format!("Opus: {e}")))?
+            }
+        };
+        self.last_frame = n.max(120);
+        let ch = self.head.channels;
+        let mut out = planar_from_interleaved(self.buf.get(..n * ch).unwrap_or_default(), ch);
+        if self.gain != 1.0 {
+            out.iter_mut().flatten().for_each(|x| *x *= self.gain);
+        }
+        Ok(out)
+    }
+    fn reset(&mut self) {
+        if let Ok(d) = Self::make(&self.head) {
+            self.dec = d;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// AAC (rusty_aac), FilmCraft's AAC decoder since the house swap
+
+/// AAC of every object type rusty_aac reads (LC, HE-AAC v1/v2 with full SBR and PS, LD/ELD core),
+/// configured by the AudioSpecificConfig. Output comes at the stream's output rate (twice the
+/// core rate for HE-AAC), in WAV/SMPTE channel order (rusty_aac follows FFmpeg's layouts).
+pub(crate) fn aac_decoder(asc: &[u8]) -> Result<rusty_aac::AacDecoder> {
+    rusty_aac::AacDecoder::with_config_bytes(asc).map_err(|e| CodecError::Unsupported(format!("AAC: {e}")))
+}
+
+/// One AAC access unit decoded to planar samples, and the rate rusty_aac reported.
+pub(crate) fn aac_decode(dec: &mut rusty_aac::AacDecoder, au: &[u8]) -> Result<(Vec<Vec<f32>>, u32)> {
+    match dec.decode(au, None) {
+        Ok(f) => {
+            let mut out = planar_from_interleaved(&f.samples, usize::from(f.channels));
+            // rusty_aac's silence is -0.0 where craft-audio's was +0.0; adding +0.0 turns -0.0
+            // into +0.0 and leaves every other value as it is.
+            out.iter_mut().flatten().for_each(|x| *x += 0.0);
+            Ok((out, f.sample_rate))
+        }
+        // an empty access unit (rusty_aac asks for the next one) can't decode
+        Err(rusty_aac::Error::Again) => Err(CodecError::Decode("AAC: empty access unit".into())),
+        Err(e) => Err(CodecError::Decode(format!("AAC: {e}"))),
+    }
+}

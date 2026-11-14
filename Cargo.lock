@@ -2040,6 +2040,7 @@ dependencies = [
  "image",
  "log",
  "rayon",
+ "rusty-opus",
  "rusty_aac",
  "rusty_flac",
  "rusty_mp3",
@@ -5866,6 +5867,12 @@ dependencies = [
  "tempfile",
  "wait-timeout",
 ]
+
+[[package]]
+name = "rusty-opus"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8acfb69e58b5082d511451aae511dd1b1d0fe693e54ddb29535b480ac48bf8b9"
 
 [[package]]
 name = "rusty_aac"

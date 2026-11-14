@@ -44,6 +44,7 @@ rusty_mp3 = { workspace = true }
 rusty_flac = { workspace = true }
 rusty_vorbis = { workspace = true }
 rusty_aac = { workspace = true }
+rusty-opus = { workspace = true }
 
 [dev-dependencies]
 filmcraft-testkit = { workspace = true }

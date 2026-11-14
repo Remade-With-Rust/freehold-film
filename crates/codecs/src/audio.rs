@@ -8,7 +8,7 @@ use std::sync::Arc;
 use filmcraft_frame::{AudioBuffer, VideoFrame};
 use filmcraft_media::{AudioStreamInfo, FrameRequest, MediaError, MediaInfo, MediaKind, MediaSource, SharedSource};
 use filmcraft_time::Tick;
-pub use crate::house_audio::AudioCodec;
+pub use crate::house_audio::{AudioCodec, OpusHead};
 use crate::house_audio::{HouseDecoder, Quarantined};
 
 use crate::{CodecError, Result};
@@ -25,17 +25,23 @@ fn guard_audio<T>(operation: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
 }
 
 enum Inner {
-    /// Our own AAC-LC decoder. `up` interpolates HE-AAC's core to the output rate (see [`Upsample2x`]).
-    /// Surround output is reordered to WAV/SMPTE order (see [`aac_to_wav_order`]).
-    Aac { dec: Box<craft_audio::aac::Decoder>, asc: Vec<u8>, up: Option<Box<Upsample2x>> },
+    /// rusty_aac (Remade With Rust): AAC-LC, and HE-AAC v1/v2 with full SBR and PS at the output
+    /// rate. Surround comes out in WAV/SMPTE order (rusty_aac follows FFmpeg's layouts).
+    Aac { dec: Box<rusty_aac::AacDecoder>, asc: Vec<u8> },
     /// AAC whose configuration arrives with the first frame (ADTS / LATM).
     AacPending,
     /// MPEG audio at this rate whose layer arrives with the first frame (MP4 / QuickTime name the
     /// codec, not the layer; layers I / II go to our decoder, layer III to rusty_mp3).
     MpegPending(u32),
-    /// Our own Opus decoder (always 48 kHz output; pre-skip is left to container timestamps).
-    /// `order` maps output channel → decoded channel (Vorbis → WAV/SMPTE order for surround).
-    Opus { dec: Box<craft_audio::opus::Decoder>, order: Option<&'static [usize]> },
+    /// rusty-opus (Remade With Rust; always 48 kHz output; pre-skip is left to container
+    /// timestamps). `order` maps output channel → decoded channel (Vorbis → WAV/SMPTE order for
+    /// surround).
+    Opus { dec: Box<crate::house_audio::OpusPackets>, order: Option<&'static [usize]> },
+    /// Surround Opus (mapping families 1 and 255): craft-audio's decoder, our own upstream one.
+    /// rusty-opus 1.0.2's multistream decoder hands each non-final stream its self-delimited
+    /// packet unconverted, so the coupled streams of a libopus 5.1 file decode to noise; until that
+    /// is fixed surround stays here (a named gap). `order` as for `Opus`.
+    OpusCraft { dec: Box<craft_audio::opus::Decoder>, order: Option<&'static [usize]> },
     /// The Remade With Rust decoders (MP3, FLAC, Vorbis, other AAC object types) and ALAC
     /// (craft-audio), quarantined after a panic.
     House(Quarantined),
@@ -74,6 +80,7 @@ fn vorbis_to_wav_order(channels: usize) -> Option<&'static [usize]> {
 /// used elsewhere, as the AC-3 decoder does and the AAC encoder's caller undoes on export. Only the
 /// unambiguous channel configurations 3–6, 11 (6.1: … LFE, back centre, sides) and 12 (7.1: … LFE,
 /// backs, sides); 1, 2, 7 and PCE layouts keep the decoded order.
+#[cfg(test)]
 fn aac_to_wav_order(channel_config: u8) -> Option<&'static [usize]> {
     Some(match channel_config {
         3 => &[1, 2, 0],
@@ -109,13 +116,12 @@ fn reorder(mut channels: Vec<Vec<f32>>, order: Option<&[usize]>) -> Vec<Vec<f32>
 /// without parsing frame lengths. For a multistream packet this is the first stream's TOC, which
 /// every stream shares. `None` for an empty or invalid (> 120 ms) packet.
 pub fn opus_packet_samples(data: &[u8]) -> Option<usize> {
-    let toc = craft_audio::opus::Toc::parse(*data.first()?);
-    let frames = match data[0] & 3 {
+    let frames = match data.first()? & 3 {
         0 => 1,
         1 | 2 => 2,
         _ => (*data.get(1)? & 0x3F) as usize,
     };
-    let n = toc.frame_samples_48k() * frames;
+    let n = crate::house_audio::opus_frame_samples_48k(data[0]) * frames;
     (n > 0 && n <= 5760).then_some(n)
 }
 
@@ -136,21 +142,24 @@ impl PacketDecoder {
     fn house(dec: Box<dyn HouseDecoder>) -> Self {
         Self { inner: Inner::House(Quarantined::new(dec)), channels: 0 }
     }
-    /// AAC: our decoder for AAC-LC and the AAC-LC core of HE-AAC (v1/v2); rusty_aac for other
-    /// object types. `sample_rate` is the stream's output rate: when it is twice the core rate
-    /// (HE-AAC, see [`aac_output_rate`]) the decoded core is upsampled to it.
-    pub fn aac(asc: &[u8], sample_rate: u32) -> Result<Self> {
-        if let Ok(dec) = craft_audio::aac::Decoder::new(asc) {
-            let up = upsamples_core(dec.sample_rate(), sample_rate).then(|| Box::new(Upsample2x::new(dec.channels())));
-            return Ok(Self { inner: Inner::Aac { dec: Box::new(dec), asc: asc.to_vec(), up }, channels: 0 });
-        }
-        Self::new(AudioCodec::Aac, sample_rate, Some(asc.to_vec()))
+    /// AAC with rusty_aac: AAC-LC, and HE-AAC v1/v2 with SBR and PS reconstructed at the output
+    /// rate (twice the core rate, see [`aac_output_rate`]). `_sample_rate` is kept for callers.
+    pub fn aac(asc: &[u8], _sample_rate: u32) -> Result<Self> {
+        let dec = crate::house_audio::aac_decoder(asc)?;
+        Ok(Self { inner: Inner::Aac { dec: Box::new(dec), asc: asc.to_vec() }, channels: 0 })
     }
     /// Opus from an `OpusHead` (Matroska `CodecPrivate`, Ogg) or a `dOps` box payload. Output is
     /// 48 kHz; pre-skip is *not* trimmed here (Matroska `CodecDelay` / MP4 edit lists do that).
-    pub fn opus(head: craft_audio::opus::OpusHead) -> Result<Self> {
-        let dec = craft_audio::opus::Decoder::from_head(head, OPUS_RATE).map_err(|e| CodecError::Unsupported(format!("Opus: {e}")))?;
-        let channels = dec.channels();
+    pub fn opus(head: OpusHead) -> Result<Self> {
+        if head.mapping_family != 0 {
+            let craft = craft_audio::opus::OpusHead::parse(&head.to_bytes()).map_err(|e| CodecError::Unsupported(format!("Opus: {e}")))?;
+            let dec = craft_audio::opus::Decoder::from_head(craft, OPUS_RATE).map_err(|e| CodecError::Unsupported(format!("Opus: {e}")))?;
+            let channels = dec.channels();
+            let order = if dec.head().mapping_family == 1 { vorbis_to_wav_order(channels) } else { None };
+            return Ok(Self { inner: Inner::OpusCraft { dec: Box::new(dec), order }, channels });
+        }
+        let dec = crate::house_audio::OpusPackets::new(head)?;
+        let channels = dec.head().channels;
         let order = if dec.head().mapping_family == 1 { vorbis_to_wav_order(channels) } else { None };
         Ok(Self { inner: Inner::Opus { dec: Box::new(dec), order }, channels })
     }
@@ -180,8 +189,8 @@ impl PacketDecoder {
         {
             return Ok(());
         }
-        let dec = craft_audio::aac::Decoder::new(asc).map_err(|e| CodecError::Unsupported(format!("AAC: {e}")))?;
-        self.inner = Inner::Aac { dec: Box::new(dec), asc: asc.to_vec(), up: None };
+        let dec = crate::house_audio::aac_decoder(asc)?;
+        self.inner = Inner::Aac { dec: Box::new(dec), asc: asc.to_vec() };
         Ok(())
     }
     /// AC-3 and E-AC-3 (ATSC A/52, Annex E).
@@ -190,7 +199,7 @@ impl PacketDecoder {
     }
     /// Whether this decodes Opus (which needs [`OPUS_PRE_ROLL`] of pre-roll after a seek).
     pub fn is_opus(&self) -> bool {
-        matches!(self.inner, Inner::Opus { .. })
+        matches!(self.inner, Inner::Opus { .. } | Inner::OpusCraft { .. })
     }
     pub fn for_isobmff(c: &filmcraft_isobmff::CodecConfig, rate: u32) -> Result<Self> {
         use filmcraft_isobmff::CodecConfig as C;
@@ -201,7 +210,7 @@ impl PacketDecoder {
             C::Alac { cookie } => Self::new(AudioCodec::Alac, rate, Some(cookie.clone())),
             // the decoder needs the STREAMINFO body: `dfLa` holds it after the 4-byte block header
             C::Flac(f) => Self::new(AudioCodec::Flac, rate, f.metadata_blocks.get(4..38).map(<[u8]>::to_vec)),
-            C::Opus(o) => Self::opus(craft_audio::opus::OpusHead::from_dops(&o.to_bytes()).map_err(|e| CodecError::Unsupported(format!("Opus: {e}")))?),
+            C::Opus(o) => Self::opus(OpusHead::from_dops(&o.to_bytes())?),
             other => Err(CodecError::Unsupported(format!("{} audio", other.name()))),
         }
     }
@@ -212,16 +221,19 @@ impl PacketDecoder {
             self.inner = Self::mpeg_audio(layer, rate)?.inner;
         }
         match &mut self.inner {
-            Inner::Aac { dec, up, .. } => {
-                let mut out = dec.decode(data).map_err(|e| CodecError::Decode(e.to_string()))?;
-                if let Some(up) = up {
-                    out = up.process(out);
-                }
-                let out = reorder(out, aac_to_wav_order(dec.config().channel_config));
+            Inner::Aac { dec, .. } => {
+                let (out, _) = crate::house_audio::aac_decode(dec, data)?;
                 self.channels = out.len();
                 return Ok(out);
             }
             Inner::Opus { dec, order } => {
+                // A corrupt packet is concealed like a lost one (keeps timing and decoder state).
+                let out = HouseDecoder::decode(dec.as_mut(), data)?;
+                let out = reorder(out, *order);
+                self.channels = out.len();
+                return Ok(out);
+            }
+            Inner::OpusCraft { dec, order } => {
                 // A corrupt packet is concealed like a lost one (keeps timing and decoder state).
                 let out = match dec.decode(Some(data)) {
                     Ok(o) => o,
@@ -289,16 +301,14 @@ impl PacketDecoder {
     }
     pub fn reset(&mut self) {
         match &mut self.inner {
-            Inner::Aac { dec, asc, up } => {
-                if let Ok(d) = craft_audio::aac::Decoder::new(asc) {
+            Inner::Aac { dec, asc } => {
+                if let Ok(d) = crate::house_audio::aac_decoder(asc) {
                     **dec = d;
-                }
-                if let Some(up) = up {
-                    up.reset();
                 }
             }
             Inner::Mpa(d) => d.reset(),
-            Inner::Opus { dec, .. } => dec.reset(),
+            Inner::Opus { dec, .. } => HouseDecoder::reset(dec.as_mut()),
+            Inner::OpusCraft { dec, .. } => dec.reset(),
             // A panic while resetting is logged and latched, so the next decode reports it too.
             Inner::House(d) => d.reset(),
             Inner::Ac3(d) => d.reset(),
@@ -322,16 +332,17 @@ pub fn mpeg_audio_layer(frame: &[u8]) -> Option<u8> {
 /// AAC-LC config at 24 kHz or less) SBR is only visible as fill-element data in the access units,
 /// so the first ones are decoded to look for it. `None` if `asc` is not one our decoder reads.
 pub fn aac_output_rate<'a>(asc: &[u8], first_units: impl IntoIterator<Item = &'a [u8]>) -> Option<u32> {
-    let mut dec = craft_audio::aac::Decoder::new(asc).ok()?;
-    let core = dec.sample_rate();
-    if let Some(ext) = dec.config().extension_sample_rate {
-        return Some(ext);
+    let mut dec = crate::house_audio::aac_decoder(asc).ok()?;
+    let core = rusty_aac::parse_audio_specific_config(asc).ok()?.sample_rate;
+    if let Some(s) = dec.sbr_config().filter(|s| s.sbr_present) {
+        return Some(s.output_sample_rate);
     }
     if core <= 24_000 {
         for au in first_units {
-            let _ = dec.decode(au);
-            if dec.sbr() {
-                return Some(core * 2);
+            if let Ok((_, rate)) = crate::house_audio::aac_decode(&mut dec, au)
+                && rate == core * 2
+            {
+                return Some(rate);
             }
         }
     }
@@ -366,7 +377,7 @@ pub enum FixedFrames<'a> {
 pub fn fixed_packet_samples(codec: FixedFrames, first: &[u8], rate: u32) -> Option<i64> {
     let mpegts = match codec {
         FixedFrames::Aac(asc) => {
-            let core = craft_audio::aac::Decoder::new(asc).ok()?.sample_rate();
+            let core = rusty_aac::parse_audio_specific_config(asc).ok()?.sample_rate;
             return Some(if upsamples_core(core, rate) { 2048 } else { 1024 });
         }
         FixedFrames::Eac3 => {
@@ -1162,8 +1173,10 @@ mod he_aac_tests {
     fn output_rate_doubles_for_he_aac() {
         // explicit: the extension rate from the config
         assert_eq!(aac_output_rate(&[0x2B, 0x92, 0x08, 0x00], []), Some(44_100));
-        // implicit: SBR data in the first access units of a ≤ 24 kHz AAC-LC stream
-        assert_eq!(aac_output_rate(&LC_22K, [&SBR_FILL[..]]), Some(44_100));
+        // implicit: SBR data in the first access units of a ≤ 24 kHz AAC-LC stream counts when it
+        // follows an audio element, as rusty_aac (and FFmpeg) decode it. A fill element on its own,
+        // as here, doesn't turn the stream into HE-AAC (upstream's own decoder counted it).
+        assert_eq!(aac_output_rate(&LC_22K, [&SBR_FILL[..]]), Some(22_050));
         assert_eq!(aac_output_rate(&LC_22K, []), Some(22_050));
         // AAC-LC at 44.1 kHz stays as it is, even with SBR-looking fill data
         assert_eq!(aac_output_rate(&[0x12, 0x10], [&SBR_FILL[..]]), Some(44_100));

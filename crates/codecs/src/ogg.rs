@@ -34,7 +34,7 @@ struct OpusState {
 
 enum Kind {
     Opus {
-        head: Box<craft_audio::opus::OpusHead>,
+        head: Box<crate::audio::OpusHead>,
         timing: OpusTiming,
         state: Mutex<OpusState>,
     },
@@ -74,7 +74,7 @@ impl OggSource {
             Codec::Opus => {
                 // an oversized first packet is filed as data, leaving an Opus stream without its header
                 let first = st.headers.first().ok_or_else(|| CodecError::Decode("Opus: missing header packet".into()))?;
-                let head = craft_audio::opus::OpusHead::parse(first).map_err(|e| CodecError::Unsupported(format!("Opus: {e}")))?;
+                let head = crate::audio::OpusHead::parse(first)?;
                 let timing = OpusTiming::of(st, head.pre_skip as u32);
                 let channels = head.channels as u32;
                 (
@@ -116,7 +116,7 @@ impl OggSource {
         &self.file
     }
 
-    fn opus_packet(&self, st: &mut OpusState, head: &craft_audio::opus::OpusHead, timing: &OpusTiming, i: usize) -> crate::Result<Arc<Vec<Vec<f32>>>> {
+    fn opus_packet(&self, st: &mut OpusState, head: &crate::audio::OpusHead, timing: &OpusTiming, i: usize) -> crate::Result<Arc<Vec<Vec<f32>>>> {
         if let Some(p) = st.packets.get(&i) {
             return Ok(p.clone());
         }

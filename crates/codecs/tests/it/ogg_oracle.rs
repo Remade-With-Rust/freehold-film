@@ -149,7 +149,7 @@ fn opus_end_trimming_and_10ms_frames() {
     // 1.2345 s is not a whole number of 10 ms packets: the last page's granule trims the end
     let t = craft_media::ogg::OpusTiming::of(
         &src.file().streams[0],
-        craft_audio::opus::OpusHead::parse(&src.file().streams[0].headers[0]).unwrap().pre_skip as u32,
+        filmcraft_codecs::audio::OpusHead::parse(&src.file().streams[0].headers[0]).unwrap().pre_skip as u32,
     );
     let decoded: i64 = t.durations.iter().map(|&d| d as i64).sum::<i64>() - t.pre_skip as i64;
     assert!(t.total < decoded, "end trimmed: {} < {}", t.total, decoded);

@@ -21,6 +21,7 @@ rusty_mp3 = "1.0.5"
 rusty_flac = "0.2.2"
 rusty_vorbis = "0.1.2"
 rusty_aac = "2.0.1"
+rusty-opus = "1.0.2"
 # Remade With Rust picture codecs (pure Rust, MIT OR Apache-2.0), used through crates/picture:
 # rusty_png has image-png 0.17's API, rusty_gif gif 0.14's (its quantizer is its own), rusty_webp
 # image-webp 0.2's. rusty_jpeg is jpeg-decoder + jpeg-encoder in one crate ((MIT OR Apache-2.0) AND
@@ -89,10 +90,12 @@ rayon = "1"
 proptest = "1"
 roxmltree = "0.21"
 craft-docpath = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "b72cb4d68ca09cf067f144afc1f13abe1e82e1ed" }
-# The audio codecs (AAC, AC-3, FLAC encode, MP1/MP2, Opus, ALAC) and the containers come from craft-libs. Both
+# The audio codecs left on craft-libs (AAC and FLAC encode, AC-3/E-AC-3, MP1/MP2, ALAC: no house crate
+# covers them yet; surround Opus, see crates/codecs/src/audio.rs) and the containers come from craft-libs;
+# AAC and mono/stereo Opus decode are Remade With Rust. Both
 # are on one commit, so the types they share (CodecParams, ByteSource) are the same.
 craft-media = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "b72cb4d68ca09cf067f144afc1f13abe1e82e1ed", default-features = false }
-craft-audio = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "b72cb4d68ca09cf067f144afc1f13abe1e82e1ed", default-features = false, features = ["aac-decode", "aac-encode", "rayon", "ac3-decode", "mpa-decode", "opus-decode", "flac-encode", "alac-decode"] }
+craft-audio = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "b72cb4d68ca09cf067f144afc1f13abe1e82e1ed", default-features = false, features = ["aac-encode", "rayon", "ac3-decode", "mpa-decode", "flac-encode", "alac-decode", "opus-decode"] }
 
 # ui
 # Shared frontend components; keep this dependency above the engine boundary.
