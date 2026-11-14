@@ -38,7 +38,7 @@ pub fn png_rgba(w: u32, h: u32, rgba: Vec<u8>, max_side: u32) -> Result<Vec<u8>,
         let s = max_side as f32 / w.max(h) as f32;
         img = image::imageops::resize(&img, ((w as f32 * s) as u32).max(1), ((h as f32 * s) as u32).max(1), image::imageops::FilterType::Triangle);
     }
-    let mut out = std::io::Cursor::new(Vec::new());
-    img.write_to(&mut out, image::ImageFormat::Png).map_err(|e| AutomationError::Other(e.to_string()))?;
-    Ok(out.into_inner())
+    // rusty_png (Remade With Rust), with image's PNG encoder settings
+    use filmcraft_picture::ToPng;
+    img.to_png().map_err(|e| AutomationError::Other(e.to_string()))
 }

@@ -1,0 +1,23 @@
+[package]
+name = "filmcraft-picture"
+description = "Raster pictures: PNG, JPEG, GIF and WebP (stills and animations) read and written with the Remade With Rust codecs; other formats through image"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# jpeg: image's zune-jpeg decoder, only for JPEGs rusty_jpeg refuses.
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+rusty_png = { workspace = true }
+rusty_jpeg = { workspace = true }
+rusty_gif = { workspace = true }
+rusty_webp = { workspace = true }
+
+[dev-dependencies]
+# image's own PNG, GIF and WebP codecs (its JPEG decoder is on anyway, as the fallback), as the
+# reference the tests compare against.
+image = { version = "0.25", default-features = false, features = ["png", "gif", "webp", "bmp"] }

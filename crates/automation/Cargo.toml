@@ -19,5 +19,11 @@ rmcp = { version = "3.5", default-features = false, features = ["server", "macro
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "sync", "net", "io-util", "time", "fs"] }
 base64 = "0.23"
 schemars = "1"
-image = { version = "0.25", default-features = false, features = ["png"] }
+# PNG through filmcraft-picture (rusty_png); image for the pixel types and resizing.
+image = { version = "0.25", default-features = false }
+filmcraft-picture = { workspace = true }
 tempfile = "3"
+
+[dev-dependencies]
+# image's own PNG codec checks screenshots in the tests, independently of the house codecs.
+image = { version = "0.25", default-features = false, features = ["png"] }

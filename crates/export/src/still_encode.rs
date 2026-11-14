@@ -25,24 +25,18 @@ pub fn encode_still_with(format: Format, rgba: Vec<u8>, w: u32, h: u32, alpha: b
     match format {
         Format::JpegSequence => {
             let rgb = raster::rgb(&rgba, w, h)?;
-            image::ImageEncoder::write_image(
-                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.clamp(1, 100)),
-                &rgb,
-                w,
-                h,
-                image::ExtendedColorType::Rgb8,
-            )
-            .map_err(enc)?
+            // PNG and JPEG with the Remade With Rust codecs (filmcraft-picture); TIFF and BMP by image.
+            return filmcraft_picture::jpeg_bytes(w, h, image::ExtendedColorType::Rgb8, &rgb, quality.clamp(1, 100)).map_err(enc);
         }
         Format::TgaSequence => return raster::tga(&rgba, w, h, alpha),
         Format::DpxSequence => return raster::dpx(&rgba, w, h),
         Format::ExrSequence => return raster::exr(&rgba, w, h, alpha, exr),
         Format::PngSequence if alpha => {
-            image::ImageEncoder::write_image(image::codecs::png::PngEncoder::new(&mut out), &rgba, w, h, image::ExtendedColorType::Rgba8).map_err(enc)?
+            filmcraft_picture::write_png(&mut out, w, h, image::ExtendedColorType::Rgba8, &rgba).map_err(enc)?
         }
         Format::PngSequence => {
             let rgb = raster::rgb(&rgba, w, h)?;
-            image::ImageEncoder::write_image(image::codecs::png::PngEncoder::new(&mut out), &rgb, w, h, image::ExtendedColorType::Rgb8).map_err(enc)?
+            filmcraft_picture::write_png(&mut out, w, h, image::ExtendedColorType::Rgb8, &rgb).map_err(enc)?
         }
         Format::TiffSequence | Format::BmpSequence => {
             let img = image::RgbaImage::from_raw(w, h, rgba).ok_or_else(|| ExportError::Encode("frame size".into()))?;

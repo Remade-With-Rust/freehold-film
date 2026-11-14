@@ -239,11 +239,11 @@ fn decode_chunk(c: &Chunk, l: &RawLayout, big_endian: bool) -> Result<Vec<u16>> 
 /// one component (greyscale) or three (colour, converted from YCbCr by the JPEG decoder as the
 /// JPEG says), in raster order.
 fn lossy_jpeg(bytes: &[u8], need: usize, spp: usize) -> Result<Vec<u16>> {
-    use image::ImageDecoder;
     let bad = |_| Error::Malformed("lossy JPEG tile");
     let decode = || -> Result<Vec<u16>> {
-        let mut d = image::codecs::jpeg::JpegDecoder::new(std::io::Cursor::new(bytes)).map_err(bad)?;
-        let channels = match d.color_type() {
+        // rusty_jpeg (Remade With Rust), with image's zune-jpeg decoder for a tile it refuses.
+        let head = filmcraft_picture::header(bytes, image::ImageFormat::Jpeg, &image::Limits::default()).map_err(bad)?;
+        let channels = match head.color {
             image::ColorType::L8 => 1usize,
             image::ColorType::Rgb8 => 3,
             c => return Err(Error::Unsupported(format!("lossy JPEG DNG tile of colour type {c:?}"))),
@@ -251,7 +251,7 @@ fn lossy_jpeg(bytes: &[u8], need: usize, spp: usize) -> Result<Vec<u16>> {
         if channels != spp {
             return Err(Error::Malformed("lossy JPEG components differ from SamplesPerPixel"));
         }
-        let (w, h) = d.dimensions();
+        let (w, h) = (head.width, head.height);
         let total = (w as usize).checked_mul(h as usize).and_then(|v| v.checked_mul(channels)).ok_or(Error::TooLarge)?;
         if total < need {
             return Err(Error::Malformed("lossy JPEG smaller than its tile or strip"));
@@ -261,10 +261,11 @@ fn lossy_jpeg(bytes: &[u8], need: usize, spp: usize) -> Result<Vec<u16>> {
         }
         let mut limits = image::Limits::default();
         limits.max_alloc = Some(total as u64 * 4 + (1 << 20));
-        d.set_limits(limits).map_err(bad)?;
-        let mut buf = vec![0u8; total];
-        d.read_image(&mut buf).map_err(bad)?;
-        Ok(buf.iter().take(need).map(|&v| u16::from(v)).collect())
+        let img = filmcraft_picture::decode_as(bytes, image::ImageFormat::Jpeg, &limits).map_err(bad)?;
+        if img.width() != w || img.height() != h || usize::from(img.color().channel_count()) != channels {
+            return Err(Error::Malformed("lossy JPEG tile"));
+        }
+        Ok(img.as_bytes().iter().take(need).map(|&v| u16::from(v)).collect())
     };
     // a third-party decoder: a panic in it is an error for this file, not a crash
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(decode)).unwrap_or(Err(Error::Malformed("lossy JPEG decoder failed")))

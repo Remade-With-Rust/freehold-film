@@ -36,7 +36,9 @@ thiserror = { workspace = true }
 log = { workspace = true }
 # Decode timing counters (`gop_stats`); std's Instant panics on wasm32.
 web-time = "1"
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+# Motion JPEG frames: rusty_jpeg through filmcraft-picture; image for the pixel types.
+image = { version = "0.25", default-features = false }
+filmcraft-picture = { workspace = true }
 # Remade With Rust audio decoders, in place of symphonia (house swap; see src/house_audio.rs).
 rusty_mp3 = { workspace = true }
 rusty_flac = { workspace = true }
@@ -45,4 +47,6 @@ rusty_aac = { workspace = true }
 
 [dev-dependencies]
 filmcraft-testkit = { workspace = true }
+# image's own JPEG encoder writes Motion JPEG test fixtures, independently of the house codecs.
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 serde_json = { workspace = true }

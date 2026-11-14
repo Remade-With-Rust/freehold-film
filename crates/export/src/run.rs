@@ -174,8 +174,9 @@ fn export_here(project: &Arc<Project>, seq: ItemId, settings: &ExportSettings, s
             let mut total = 0u64;
             let gif_buf = SharedBuf::default();
             let mut gif = if settings.format == Format::Gif {
-                let mut enc = image::codecs::gif::GifEncoder::new_with_speed(gif_buf.clone(), 10);
-                enc.set_repeat(image::codecs::gif::Repeat::Infinite).map_err(|e| ExportError::Encode(e.to_string()))?;
+                // rusty_gif (Remade With Rust) through image's GIF encoder glue (filmcraft-picture)
+                let mut enc = filmcraft_picture::GifEncoder::new_with_speed(gif_buf.clone(), 10);
+                enc.set_repeat(filmcraft_picture::Repeat::Infinite).map_err(|e| ExportError::Encode(e.to_string()))?;
                 Some(enc)
             } else {
                 None

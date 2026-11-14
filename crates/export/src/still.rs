@@ -67,10 +67,7 @@ pub fn encode(image: &Image, format: StillFormat, depth: u8) -> Result<Vec<u8>> 
                     [r, g, b]
                 })
                 .collect();
-            let mut out = Vec::new();
-            image::ImageEncoder::write_image(image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 95), &rgb, w, h, image::ExtendedColorType::Rgb8)
-                .map_err(err)?;
-            return Ok(out);
+            return filmcraft_picture::jpeg_bytes(w, h, image::ExtendedColorType::Rgb8, &rgb, 95).map_err(err);
         }
         let f = match format {
             StillFormat::Png => Format::PngSequence,
@@ -96,7 +93,7 @@ pub fn encode(image: &Image, format: StillFormat, depth: u8) -> Result<Vec<u8>> 
     let mut out = std::io::Cursor::new(Vec::new());
     match format {
         StillFormat::Png => {
-            image::ImageEncoder::write_image(image::codecs::png::PngEncoder::new(&mut out), &bytes, w, h, image::ExtendedColorType::Rgba16).map_err(err)?
+            filmcraft_picture::write_png(&mut out, w, h, image::ExtendedColorType::Rgba16, &bytes).map_err(err)?
         }
         StillFormat::Tiff => {
             image::ImageEncoder::write_image(image::codecs::tiff::TiffEncoder::new(&mut out), &bytes, w, h, image::ExtendedColorType::Rgba16).map_err(err)?

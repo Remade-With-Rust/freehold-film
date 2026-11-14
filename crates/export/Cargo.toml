@@ -33,7 +33,12 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 rayon = { workspace = true }
 web-time = "1"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "tiff", "bmp"] }
+# PNG, JPEG and GIF are written by the Remade With Rust codecs through filmcraft-picture; image for
+# TIFF and BMP.
+image = { version = "0.25", default-features = false, features = ["tiff", "bmp"] }
+filmcraft-picture = { workspace = true }
 
 [dev-dependencies]
 filmcraft-testkit = { workspace = true }
+# image's own decoders check what the exporters wrote, independently of the house codecs.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "tiff", "bmp", "webp"] }

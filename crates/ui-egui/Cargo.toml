@@ -37,8 +37,10 @@ rayon = { workspace = true }
 web-time = "1"
 # Unicode Bidirectional Algorithm for Arabic and Hebrew captions in reading order (MIT OR Apache-2.0).
 unicode-bidi = "0.3.18"
-# ArtCraft wordmark (PNG) for the About dialog and Home screen.
-image = { version = "0.25", default-features = false, features = ["png"] }
+# ArtCraft wordmark (PNG) for the About dialog and Home screen, and clipboard pictures: PNG through
+# filmcraft-picture (rusty_png); image for the pixel types and resizing.
+image = { version = "0.25", default-features = false }
+filmcraft-picture = { workspace = true }
 
 # Thread/process CPU clocks for frame-job profiling (safe wrappers; see frames.rs).
 [target.'cfg(unix)'.dependencies]
@@ -49,6 +51,8 @@ cpu-time = "1"
 
 [dev-dependencies]
 pollster = "1"
+# image's own PNG codec writes and checks the tests' pictures, independently of the house codecs.
+image = { version = "0.25", default-features = false, features = ["png"] }
 filmcraft-audio-dsp = { workspace = true, features = ["test-util"] }
 filmcraft-codecs = { workspace = true }
 # the bench registers OS hardware decoders as the desktop app does (dev-dependency only: ui-egui

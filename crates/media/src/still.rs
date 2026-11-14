@@ -11,7 +11,6 @@ use std::sync::Arc;
 
 use filmcraft_frame::VideoFrame;
 use filmcraft_time::{FrameRate, TICKS_PER_SECOND, Tick};
-use image::ImageDecoder;
 use image::metadata::Orientation;
 
 use crate::{FrameRequest, MediaError, MediaInfo, MediaKind, MediaSource, Result, VideoStreamInfo};
@@ -66,7 +65,9 @@ pub fn decode_raster(name: &str, bytes: &[u8]) -> Result<Raster> {
     }
     check_pixel_count(name, bytes)?;
     let orientation = exif_orientation(bytes);
-    let mut img = image::load_from_memory(bytes).map_err(|e| MediaError::Decode(format!("{name}: {e}")))?;
+    // PNG, JPEG, GIF and WebP with the Remade With Rust codecs (filmcraft-picture); TIFF and BMP
+    // through image.
+    let mut img = filmcraft_picture::load(bytes).map_err(|e| MediaError::Decode(format!("{name}: {e}")))?;
     let has_alpha = img.color().has_alpha();
     img.apply_orientation(orientation);
     let rgba = img.into_rgba8();
@@ -80,7 +81,7 @@ const MAX_PIXELS: u64 = 1 << 28;
 
 /// Refuse a picture whose header (read without decoding pixels) declares more than [`MAX_PIXELS`].
 fn check_pixel_count(name: &str, bytes: &[u8]) -> Result<()> {
-    let dims = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok().and_then(|r| r.into_decoder().ok()).map(|d| d.dimensions());
+    let dims = filmcraft_picture::dimensions(bytes).ok();
     match dims {
         Some((w, h)) if u64::from(w) * u64::from(h) > MAX_PIXELS => Err(MediaError::Unsupported(format!("{name}: picture of {w} x {h} pixels is too large"))),
         _ => Ok(()),
@@ -91,8 +92,7 @@ fn check_pixel_count(name: &str, bytes: &[u8]) -> Result<()> {
 /// decoded; the probe's copy of the file is gone before the real decode starts). A missing,
 /// unknown or unreadable value means no transform: a damaged tag never fails an import.
 fn exif_orientation(bytes: &[u8]) -> Orientation {
-    let probe = || image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_decoder().ok()?.orientation().ok();
-    probe().unwrap_or(Orientation::NoTransforms)
+    filmcraft_picture::orientation(bytes).unwrap_or(Orientation::NoTransforms)
 }
 
 pub struct StillSource {

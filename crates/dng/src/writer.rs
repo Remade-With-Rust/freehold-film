@@ -348,7 +348,6 @@ fn write_entropy(out: Vec<u8>, coded: &[Coded], tables: &[HuffTable], restart_li
 /// Encode `w` × `h` × `spp` 8-bit samples (1 or 3 per pixel) as a baseline JPEG. An error says
 /// why the encoder refuses them (an unsupported sample count, a size past the JPEG limit).
 pub fn lossy_jpeg(samples: &[u16], w: usize, h: usize, spp: usize, quality: u8) -> Result<Vec<u8>, String> {
-    use image::ImageEncoder;
     let color = match spp {
         1 => image::ExtendedColorType::L8,
         3 => image::ExtendedColorType::Rgb8,
@@ -362,10 +361,8 @@ pub fn lossy_jpeg(samples: &[u16], w: usize, h: usize, spp: usize, quality: u8) 
         return Err(format!("{} samples for a {w} × {h} × {spp} chunk", samples.len()));
     }
     let bytes: Vec<u8> = samples.iter().map(|&v| v.min(255) as u8).collect();
-    let mut out = Vec::new();
-    let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.clamp(1, 100));
-    enc.write_image(&bytes, wd, ht, color).map_err(|e| e.to_string())?;
-    Ok(out)
+    // rusty_jpeg (Remade With Rust), 4:4:4 as image's encoder wrote it
+    filmcraft_picture::jpeg_bytes(wd, ht, color, &bytes, quality.clamp(1, 100)).map_err(|e| e.to_string())
 }
 
 /// Encode `samples` (`width` × `height` × `comps`, interleaved) as lossless JPEG.

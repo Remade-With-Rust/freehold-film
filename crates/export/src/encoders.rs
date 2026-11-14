@@ -23,9 +23,8 @@ impl VideoEncoder for MjpegEncoder {
     }
     fn encode(&mut self, f: &EncoderFrame) -> Result<Vec<EncodedPacket>> {
         let rgb: Vec<u8> = f.rgba.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
-        let mut out = Vec::new();
-        let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, self.quality);
-        enc.encode(&rgb, f.width, f.height, image::ExtendedColorType::Rgb8).map_err(|e| ExportError::Encode(e.to_string()))?;
+        // rusty_jpeg (Remade With Rust), 4:4:4 as image's encoder wrote it
+        let out = filmcraft_picture::jpeg_bytes(f.width, f.height, image::ExtendedColorType::Rgb8, &rgb, self.quality).map_err(|e| ExportError::Encode(e.to_string()))?;
         Ok(vec![EncodedPacket { data: out, key: true, duration: self.rate.den as u32, composition_offset: 0 }])
     }
     fn flush(&mut self) -> Result<Vec<EncodedPacket>> {

@@ -1,8 +1,9 @@
 //! Animated images (APNG, animated GIF, and animated WebP) as movie clips (#402).
 //!
 //! The still decoders read only the first picture of these files. [`open`] decodes every frame
-//! instead, composited onto the full canvas by the `image` crate (APNG blend and dispose operations,
-//! GIF and WebP disposal methods), and keeps them with their timing:
+//! instead, composited onto the full canvas by `image`'s animation glue on the Remade With Rust
+//! codecs (filmcraft-picture: APNG blend and dispose operations, GIF and WebP disposal methods),
+//! and keeps them with their timing:
 //!
 //! - each frame lasts its own delay; GIF delays of 10 ms or less play as 100 ms and APNG and WebP
 //!   delays under 10 ms as 10 ms, as browsers do, so a zero delay never makes a zero-length frame;
@@ -21,9 +22,8 @@ use std::sync::Arc;
 
 use filmcraft_frame::{AudioBuffer, VideoFrame};
 use filmcraft_time::{FrameRate, TICKS_PER_SECOND, Tick};
-use image::codecs::gif::GifDecoder;
-use image::codecs::png::PngDecoder;
-use image::{AnimationDecoder, Delay, Frames, ImageDecoder, Limits};
+use filmcraft_picture::{GifDecoder, WebPAnimation};
+use image::{AnimationDecoder, Delay, Frames, Limits};
 
 use crate::{FrameRequest, MediaError, MediaInfo, MediaKind, MediaSource, Result, VideoStreamInfo};
 
@@ -95,21 +95,14 @@ pub struct AnimatedSource {
 pub fn open(name: &str, bytes: &[u8]) -> Option<Result<AnimatedSource>> {
     let format = Format::sniff(bytes)?;
     let frames = match format {
-        Format::Apng => {
-            let mut d = PngDecoder::new(Cursor::new(bytes)).ok()?;
-            if !d.is_apng().ok()? {
-                return None;
-            }
-            d.set_limits(Limits::default()).ok()?;
-            d.apng().ok()?.into_frames()
-        }
+        Format::Apng => filmcraft_picture::apng_frames(Cursor::new(bytes), Limits::default())?,
         Format::Gif => {
             let mut d = GifDecoder::new(Cursor::new(bytes)).ok()?;
-            d.set_limits(Limits::default()).ok()?;
+            image::ImageDecoder::set_limits(&mut d, Limits::default()).ok()?;
             d.into_frames()
         }
         Format::WebP => {
-            let mut d = image::codecs::webp::WebPDecoder::new(Cursor::new(bytes)).ok()?;
+            let mut d = WebPAnimation::new(Cursor::new(bytes)).ok()?;
             if !d.has_animation() {
                 return None;
             }

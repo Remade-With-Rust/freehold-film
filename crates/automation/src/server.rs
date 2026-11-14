@@ -600,7 +600,7 @@ impl FilmcraftMcp {
             Ok(b) => b,
             Err(e) => return Ok(fail(format!("screenshot: {e}"))),
         };
-        let bytes = match image::load_from_memory(&bytes) {
+        let bytes = match filmcraft_picture::load(&bytes) {
             Ok(img) => {
                 let rgba = img.to_rgba8();
                 let (w, h) = rgba.dimensions();

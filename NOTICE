@@ -20,6 +20,14 @@ https://github.com/storytold/craft-fonts/blob/main/ATTRIBUTION.md (BIZ UDPGothic
 BIZ UDMincho, Noto Sans CJK SC, Noto Sans Arabic, Noto Sans Thai, Noto Sans Georgian) — OFL-1.1. Their licence texts ship with the packages as OFL-<family>.txt.
 Public-domain film and NASA frames and CC0 music shown in README screenshots (docs/images/) — public domain / CC0-1.0. See ATTRIBUTION.md.
 
+PNG, GIF and WebP pictures are read and written with the Remade With Rust rusty_png, rusty_gif
+and rusty_webp crates (MIT OR Apache-2.0). JPEGs are read and written with the rusty_jpeg crate
+(Remade With Rust; (MIT OR Apache-2.0) AND the IJG License): this software is based in part on
+the work of the Independent JPEG Group. crates/picture is adapted from SolidCraft's and
+VectorCraft's picture crates and image 0.25.10's GIF, APNG and WebP animation glue (MIT OR
+Apache-2.0). MP3, FLAC, Vorbis and AAC audio is decoded with the Remade With Rust rusty_mp3,
+rusty_flac, rusty_vorbis and rusty_aac crates (Apache-2.0).
+
 
 egui icon font subset (dependency asset)
 ----------------------------------------

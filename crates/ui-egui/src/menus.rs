@@ -907,9 +907,8 @@ fn paste_image_media(image: &egui::ColorImage) -> Result<crate::ClipboardMedia, 
 fn encode_png(width: usize, height: usize, rgba: Vec<u8>) -> Result<Vec<u8>, String> {
     let (w, h) = (u32::try_from(width).map_err(|e| e.to_string())?, u32::try_from(height).map_err(|e| e.to_string())?);
     let img = image::RgbaImage::from_raw(w, h, rgba).ok_or("the image on the clipboard is malformed")?;
-    let mut png = Vec::new();
-    img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(|e| e.to_string())?;
-    Ok(png)
+    // rusty_png (Remade With Rust), with image's PNG encoder settings
+    filmcraft_picture::ToPng::to_png(&img).map_err(|e| e.to_string())
 }
 
 /// A menu tree entry for display / `ui.menu.list`.

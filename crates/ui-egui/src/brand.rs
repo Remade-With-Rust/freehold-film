@@ -12,7 +12,7 @@ pub fn wordmark(ctx: &egui::Context, dark: bool) -> Option<egui::TextureHandle> 
         return Some(t);
     }
     let bytes = if dark { LOGO_LIGHT_INK } else { LOGO_DARK_INK };
-    let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).ok()?;
+    let img = filmcraft_picture::load_as(bytes, image::ImageFormat::Png).ok()?;
     // Large enough to stay sharp at 2x for the sizes we draw (≤ 320 pt wide).
     let img = img.resize(1024, 1024, image::imageops::FilterType::Lanczos3).to_rgba8();
     let color = egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
