@@ -3,7 +3,7 @@
 //!
 //! - **Presets.** Built-ins come from [`filmcraft_export::presets`]; user presets and favourites
 //!   persist in `<data dir>/export-presets.json`
-//!   (`{"format": "filmcraft.export-presets", "version": 1, "presets": […], "favorites": […]}`); the
+//!   (`{"format": "freehold-film.export-presets", "version": 1, "presets": […], "favorites": […]}`); the
 //!   same format is used to import / export preset files. A user preset shadows a built-in of the
 //!   same name. Names compare case- and punctuation-insensitively.
 //! - **Settings.** Every export command takes `preset` (a name), `settings` (an
@@ -35,7 +35,7 @@ use serde_json::{Value, json};
 use crate::commands::{CommandSpec, always, bad, bool_p, f64_p, has_seq, str_p, time_p, u64_p};
 use crate::{EngineError, Event, Result, Session};
 
-pub const FILE_FORMAT: &str = "filmcraft.export-presets";
+pub const FILE_FORMAT: &str = "freehold-film.export-presets";
 const LIBRARY_FILE: &str = "export-presets.json";
 
 // ---------------------------------------------------------------------------------------------
@@ -113,7 +113,7 @@ fn file_bytes(presets: &[ExportPreset], favorites: &[String]) -> Vec<u8> {
 
 fn parse_file(bytes: &[u8]) -> std::result::Result<PresetFile, String> {
     let f: PresetFile = serde_json::from_slice(bytes).map_err(|e| format!("not an export preset file: {e}"))?;
-    if f.format != FILE_FORMAT {
+    if !filmcraft_project::freehold::is_format(&f.format, FILE_FORMAT) {
         return Err(format!("not an export preset file (format `{}`)", f.format));
     }
     if f.version > 1 {

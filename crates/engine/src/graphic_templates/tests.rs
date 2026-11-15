@@ -80,13 +80,13 @@ fn template_export_install_apply_round_trip() {
         )
         .unwrap();
     let path = r["path"].as_str().unwrap().to_string();
-    assert!(path.ends_with("show-lower-third.fcgt"), "{path}");
+    assert!(path.ends_with("show-lower-third.free-film-template"), "{path}");
     assert_eq!(r["controls"].as_array().unwrap().len(), 5);
     assert_eq!(r["controls"][3]["kind"], "slider");
     assert_eq!(r["controls"][4]["kind"], "checkbox");
     // the file is our documented JSON format
     let file: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    assert_eq!(file["format"], "filmcraft.graphicsTemplate");
+    assert_eq!(file["format"], "freehold-film.graphicsTemplate");
     assert_eq!(file["version"], 1);
     assert_eq!(file["graphic"]["roll"]["mode"], "crawlLeft");
 
@@ -136,8 +136,8 @@ fn mogrt_files_are_never_read() {
     std::fs::write(&m, b"PK\x03\x04whatever").unwrap();
     let e = s.execute("graphics.template.install", json!({"path": m.to_string_lossy()})).unwrap_err().to_string();
     assert!(e.contains(".mogrt"), "{e}");
-    // a ZIP renamed to .fcgt is refused too
-    let z = d.join("renamed.fcgt");
+    // a ZIP renamed to .free-film-template is refused too
+    let z = d.join("renamed.free-film-template");
     std::fs::write(&z, b"PK\x03\x04whatever").unwrap();
     let e = s.execute("graphics.template.install", json!({"path": z.to_string_lossy()})).unwrap_err().to_string();
     assert!(e.contains("does not read"), "{e}");
@@ -303,7 +303,7 @@ fn character_stroke_sizes_and_switches_do_not_change_the_layer() {
     assert_eq!(item(&s, c), before);
     s.execute("edit.redo", json!({})).unwrap();
     assert_eq!(item(&s, c), after);
-    let path = tmp_dir("gt-char-stroke-size-save").join("stroke-sizes.fcproj");
+    let path = tmp_dir("gt-char-stroke-size-save").join("stroke-sizes.free-film");
     s.execute("file.saveAs", json!({"path": path})).unwrap();
     let mut reopened = Session::default();
     reopened.execute("file.open", json!({"path": path})).unwrap();
@@ -361,7 +361,7 @@ fn character_stroke_colours_are_local_undoable_and_persistent() {
     assert_eq!(item(&s, c), before);
     s.execute("edit.redo", json!({})).unwrap();
     assert_eq!(item(&s, c), after);
-    let path = tmp_dir("gt-char-strokes-save").join("strokes.fcproj");
+    let path = tmp_dir("gt-char-strokes-save").join("strokes.free-film");
     s.execute("file.saveAs", json!({"path": path})).unwrap();
     let mut reopened = Session::default();
     reopened.execute("file.open", json!({"path": path})).unwrap();

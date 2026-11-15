@@ -830,7 +830,7 @@ impl Exp<'_, '_> {
         }
         let id = self.rid();
         self.res_out.push(format!(
-            "    <effect id=\"{id}\" name=\"{}\" uid=\"filmcraft.{}\"/>\n",
+            "    <effect id=\"{id}\" name=\"{}\" uid=\"freehold-film.{}\"/>\n",
             crate::xml::escape_attr(name),
             crate::xml::escape_attr(id_hint)
         ));
@@ -1115,7 +1115,7 @@ impl Exp<'_, '_> {
                 }
                 s.push_str(&format!("</{tag}>"));
             }
-            self.report.info(format!("effect \"{n}\" written as an FCPXML filter reference (FilmCraft-specific)"));
+            self.report.info(format!("effect \"{n}\" written as an FCPXML filter reference (Freehold Film-specific)"));
             children.push(s);
         }
         if !primary || kind == TrackKind::Audio {

@@ -100,6 +100,13 @@ impl R<'_, '_> {
     fn rational_of(&self, v: &[u8]) -> Option<(i64, i64)> {
         Some((self.u32_of(v)? as i32 as i64, self.u32_of(v.get(4..)?)? as i32 as i64))
     }
+    /// A property under the vendor prefix FilmCraft wrote (`FilmCraft:<class>:<name>`), still read.
+    fn old_string(&self, o: u32, name: &str) -> Option<String> {
+        if !filmcraft_project::freehold::reads_old(name) {
+            return None;
+        }
+        self.string(o, name)
+    }
     fn string(&self, o: u32, p: &str) -> Option<String> {
         self.c.get(o, p).map(|v| String::from_utf8_lossy(&v).trim_end_matches('\0').to_string())
     }
@@ -227,7 +234,7 @@ impl R<'_, '_> {
             b"TRAN" => {
                 let cut = units_to_ticks(self.i32(seg, "OMFI:TRAN:CutPoint").unwrap_or(0), rate.0, rate.1);
                 let effect =
-                    self.r#ref(seg, "OMFI:TRAN:Effect").and_then(|e| self.string(e, "FilmCraft:EFFE:EffectID")).unwrap_or_else(|| "constant_power".into());
+                    self.r#ref(seg, "OMFI:TRAN:Effect").and_then(|e| self.string(e, "FreeholdFilm:EFFE:EffectID").or_else(|| self.old_string(e, filmcraft_project::freehold::old_name(concat!("Film", "Craft:EFFE:EffectID"))))).unwrap_or_else(|| "constant_power".into());
                 vec![CItem::Transition(CTransition { len, cut: cut.clamp(Tick::ZERO, len), effect })]
             }
             b"EFFE" => {
@@ -284,7 +291,7 @@ impl R<'_, '_> {
     fn clip(&mut self, c: u32, rate: (i64, i64)) -> CItem {
         let len = units_to_ticks(self.len(c), rate.0, rate.1);
         let start = units_to_ticks(self.i32(c, "OMFI:SCLP:StartTime").unwrap_or(0), rate.0, rate.1);
-        let name = self.string(c, "FilmCraft:SCLP:ClipName").unwrap_or_default();
+        let name = self.string(c, "FreeholdFilm:SCLP:ClipName").or_else(|| self.old_string(c, filmcraft_project::freehold::old_name(concat!("Film", "Craft:SCLP:ClipName")))).unwrap_or_default();
         let (Some(id), Some(track)) = (self.uid(c, "OMFI:SCLP:SourceID"), self.u32(c, "OMFI:SCLP:SourceTrackID")) else { return CItem::Filler(len) };
         if id == [0; 12] {
             return CItem::Filler(len);

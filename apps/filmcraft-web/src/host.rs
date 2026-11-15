@@ -9,7 +9,7 @@
 //!   parent, or a parent on another origin, there is no bridge: the normal app with downloads.
 //! - `filmcraft:ready` once the app is running and listening; send a file now. FilmCraft reads
 //!   bytes, so it says `file: false` and a host sends `bytes`.
-//! - `filmcraft:open` (from the host): `{ name, bytes }`. A `.fcproj` opens like a project picked
+//! - `filmcraft:open` (from the host): `{ name, bytes }`. A `.free-film` opens like a project picked
 //!   with File › Open or dropped on the page; any other file imports like a dropped one. Over
 //!   [`MAX_OPEN_BYTES`] (512 MiB), or a project over [`PROJECT_OPEN_MAX`] (256 MiB, the whole-file
 //!   read), refused before any byte is copied; anything malformed is a message in the app's
@@ -171,7 +171,7 @@ impl Bridge {
 /// picked or dropped.
 fn deliver_open(bridge: &Bridge, name: &str, data: &FileData) {
     let FileData::Bytes(array) = data else {
-        return rejected_open("FilmCraft reads bytes, not a File".to_string());
+        return rejected_open("Freehold Film reads bytes, not a File".to_string());
     };
     // The data's own length, as a number: a 4 GiB view must not wrap to 0 and pass the check.
     let len = data.size() as u64;

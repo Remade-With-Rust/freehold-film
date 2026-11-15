@@ -12,7 +12,7 @@
 //!   standard effects are added at the end of the clip's effects, like `effects.apply`.
 //! - **Library.** Built-in presets are authored in code ([`builtin_presets`]); user presets persist
 //!   in `<data dir>/effect-presets.json`. Preset files (export/import) are JSON:
-//!   `{"format": "filmcraft.effect-presets", "version": 1, "presets": [EffectPreset…]}`.
+//!   `{"format": "freehold-film.effect-presets", "version": 1, "presets": [EffectPreset…]}`.
 //!
 //! Commands: `presets.list`, `presets.save`, `presets.apply` (undoable), `presets.delete`,
 //! `presets.rename`, `presets.export`, `presets.import`.
@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 use crate::commands::{CommandSpec, always, bad, clip_p, has_seq, str_p};
 use crate::{EngineError, Result, Session};
 
-pub const FILE_FORMAT: &str = "filmcraft.effect-presets";
+pub const FILE_FORMAT: &str = "freehold-film.effect-presets";
 const LIBRARY_FILE: &str = "effect-presets.json";
 /// Premiere `.prfpset` (and FilmCraft `.json`) files dropped in this folder are detected and
 /// loaded automatically on start-up (and by `presets.scan`).
@@ -111,7 +111,7 @@ struct LibraryIndexFile {
     files: BTreeMap<String, LibraryFile>,
 }
 
-const LIBRARY_INDEX_FORMAT: &str = "filmcraft.effect-preset-library";
+const LIBRARY_INDEX_FORMAT: &str = "freehold-film.effect-preset-library";
 
 /// What one library scan did.
 #[derive(Clone, Debug, Default)]
@@ -181,7 +181,7 @@ impl PresetLibrary {
         let index_path = data_dir.join(LIBRARY_INDEX);
         if let Ok(bytes) = std::fs::read(&index_path) {
             match serde_json::from_slice::<LibraryIndexFile>(&bytes) {
-                Ok(f) if f.format == LIBRARY_INDEX_FORMAT && f.version <= 1 => self.library = f.files,
+                Ok(f) if filmcraft_project::freehold::is_format(&f.format, LIBRARY_INDEX_FORMAT) && f.version <= 1 => self.library = f.files,
                 Ok(_) => log::warn!("{}: unsupported preset library index", index_path.display()),
                 Err(e) => log::warn!("{}: {e}", index_path.display()),
             }
@@ -524,7 +524,7 @@ pub fn is_preset_file(path: &Path, bytes: &[u8]) -> bool {
     if s.starts_with('<') && s.contains("<PremiereData") {
         return true;
     }
-    if s.starts_with('{') && s.contains(FILE_FORMAT) {
+    if s.starts_with('{') && (s.contains(FILE_FORMAT) || filmcraft_project::freehold::old_format_id(FILE_FORMAT).is_some_and(|old| s.contains(old) && filmcraft_project::freehold::reads_old(old))) {
         return true;
     }
     false
@@ -547,10 +547,10 @@ pub fn parse_file_detailed(bytes: &[u8]) -> std::result::Result<crate::prfpset::
         return crate::prfpset::parse_prfpset(text);
     }
     if !trimmed.starts_with('{') {
-        return Err("not an effect preset file (expected Premiere XML or FilmCraft JSON)".into());
+        return Err("not an effect preset file (expected Premiere XML or Freehold Film JSON)".into());
     }
     let f: PresetFile = serde_json::from_str(text).map_err(|e| format!("not an effect preset file: {e}"))?;
-    if f.format != FILE_FORMAT {
+    if !filmcraft_project::freehold::is_format(&f.format, FILE_FORMAT) {
         return Err(format!("not an effect preset file (format `{}`)", f.format));
     }
     if f.version > 1 {
