@@ -140,7 +140,7 @@ fn presets_with_masks_and_intrinsics_round_trip_through_files() {
     let r = s.execute("presets.export", json!({"path": path, "names": ["masked bw", "Fade In"]})).unwrap();
     assert_eq!(r["count"], 2);
     let text = std::fs::read_to_string(&path).unwrap();
-    assert!(text.contains("filmcraft.effect-presets"));
+    assert!(text.contains("freehold-film.effect-presets"));
     // a fresh session imports and applies it
     let (mut s2, clips2) = demo();
     s2.execute("presets.import", json!({"path": path})).unwrap();
@@ -249,7 +249,7 @@ fn export_and_import_go_through_host_services() {
     let r = s.execute("presets.export", json!({"path": path, "names": ["Fade In"]})).unwrap();
     assert_eq!(r["count"], 1);
     let bytes = fs.read_file(path).unwrap();
-    assert!(String::from_utf8_lossy(&bytes).contains("filmcraft.effect-presets"));
+    assert!(String::from_utf8_lossy(&bytes).contains("freehold-film.effect-presets"));
     // a second session on the same host imports it from there
     let mut s2 = Session::new(fs);
     let r = s2.execute("presets.import", json!({"path": path})).unwrap();
@@ -377,7 +377,7 @@ fn mixed_supported_and_unsupported_preset_reports_warning() {
     assert_eq!(parsed.presets[0].effects.len(), 1);
     assert_eq!(parsed.presets[0].effects[0].effect, "black_white");
     assert!(
-        parsed.warnings.iter().any(|w| w.contains("effects not supported by FilmCraft") && w.contains("AE.ThirdParty.UnsupportedWarp")),
+        parsed.warnings.iter().any(|w| w.contains("effects not supported by Freehold Film") && w.contains("AE.ThirdParty.UnsupportedWarp")),
         "expected warning for unsupported effect in mixed preset, got: {:?}",
         parsed.warnings
     );

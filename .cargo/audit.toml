@@ -1,0 +1,9 @@
+# Written by brandkit. The reasons are in deny.toml's [advisories]: zip 7 (candle and filmcraft-tts)
+# and rustls-rustcrypto's rustls-webpki 0.102, rsa 0.9 and crypto-bigint 0.5 come only with the
+# off-by-default `whisper` and `neural-voices` features; rmcp's HTTP client isn't compiled.
+[advisories]
+ignore = [
+    "RUSTSEC-2026-0367", "RUSTSEC-2026-0368", "RUSTSEC-2026-0369", "RUSTSEC-2026-0429",
+    "RUSTSEC-2026-0049", "RUSTSEC-2026-0098", "RUSTSEC-2026-0099", "RUSTSEC-2026-0104", "RUSTSEC-2026-0382",
+    "RUSTSEC-2023-0071", "RUSTSEC-2026-0387", "RUSTSEC-2026-0462",
+]

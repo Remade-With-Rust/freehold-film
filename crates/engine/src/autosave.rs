@@ -2,11 +2,11 @@
 //!
 //! **Auto Save** (Premiere behaviour, Preferences ▸ Auto Save): every *interval* minutes, if the
 //! project changed since the last auto-save, a copy is written to the `Auto-Save` folder next to the
-//! project as `<name>-YYYY-MM-DD_HH-MM-SS.fcproj`, keeping at most *Maximum Project Versions* files.
+//! project as `<name>-YYYY-MM-DD_HH-MM-SS.free-film`, keeping at most *Maximum Project Versions* files.
 //! Optionally the project file itself is saved too.
 //!
 //! **Recovery journal** (FilmCraft addition): while the project has unsaved changes, a snapshot is
-//! written to `<data dir>/Recovery/<session>/snapshot.fcproj` shortly after each change (debounced,
+//! written to `<data dir>/Recovery/<session>/snapshot.free-film` shortly after each change (debounced,
 //! and at least every *N* seconds while edits keep coming). Each running app holds an OS lock on
 //! `<session>/lock`; when the process dies (crash, `kill -9`, power cut) the lock is released, so on
 //! the next launch any session directory whose lock can be taken and that holds a snapshot is a
@@ -513,12 +513,12 @@ pub fn default_data_dir() -> Option<PathBuf> {
         return Some(d);
     }
     if cfg!(target_os = "macos") {
-        return env("HOME").map(|h| h.join("Library/Application Support/FilmCraft"));
+        return env("HOME").map(|h| h.join("Library/Application Support/Freehold Film"));
     }
     if cfg!(windows) {
-        return env("APPDATA").map(|h| h.join("FilmCraft"));
+        return env("APPDATA").map(|h| h.join("Freehold Film"));
     }
-    env("XDG_DATA_HOME").map(|d| d.join("filmcraft")).or_else(|| env("HOME").map(|h| h.join(".local/share/filmcraft")))
+    env("XDG_DATA_HOME").map(|d| d.join("freehold-film")).or_else(|| env("HOME").map(|h| h.join(".local/share/freehold-film")))
 }
 
 pub fn unix_now() -> i64 {
@@ -527,7 +527,7 @@ pub fn unix_now() -> i64 {
 
 // ------------------------------------------------------------------ recovery candidates
 
-/// Snapshot meta written next to `snapshot.fcproj`.
+/// Snapshot meta written next to `snapshot.free-film`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct JournalMeta {
@@ -555,7 +555,7 @@ pub struct RecoveryCandidate {
     pub meta: JournalMeta,
 }
 
-const SNAPSHOT: &str = "snapshot.fcproj";
+const SNAPSHOT: &str = "snapshot.free-film";
 const META: &str = "session.json";
 const LOCK: &str = "lock";
 
@@ -1184,7 +1184,7 @@ mod worker_failure_tests {
         s.poll_persistence();
         s.poll_persistence();
         assert_eq!(failure_toasts(s), 0, "later handoffs must not repeat the failure");
-        let path = dir.join("manual.fcproj");
+        let path = dir.join("manual.free-film");
         s.execute("file.saveAs", json!({"path": path.to_string_lossy()})).unwrap();
         assert!(!s.is_dirty());
         let loaded = filmcraft_format::decode(&fs::read(&path).unwrap()).unwrap();
@@ -1221,7 +1221,7 @@ mod worker_failure_tests {
                 s.execute("sequence.addEdit", json!({"seconds": 2.0})).unwrap();
             }
             "clean" => {
-                s.execute("file.saveAs", json!({"path": dir.join("initial.fcproj").to_string_lossy()})).unwrap();
+                s.execute("file.saveAs", json!({"path": dir.join("initial.free-film").to_string_lossy()})).unwrap();
             }
             "prefs" => {
                 s.execute("prefs.set", json!({"key": "autoSave.maxVersions", "value": 3})).unwrap();

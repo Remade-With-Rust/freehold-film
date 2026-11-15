@@ -172,7 +172,7 @@ fn maintain_audio_pitch_goes_with_the_clip_and_its_sound() {
     let shown = inspect["audio"][0]["items"].as_array().unwrap().iter().find(|c| c["clip"] == json!(sound.0)).unwrap().clone();
     assert_eq!(shown["maintainPitch"], json!(true), "{shown}");
     // saved with the project and read back
-    let path = std::env::temp_dir().join(format!("fc-maintain-pitch-{}.fcproj", std::process::id()));
+    let path = std::env::temp_dir().join(format!("fc-maintain-pitch-{}.free-film", std::process::id()));
     s.execute("file.saveAs", json!({"path": path.to_string_lossy()})).unwrap();
     let mut opened = Session::default();
     opened.execute("file.open", json!({"path": path.to_string_lossy()})).unwrap();

@@ -522,7 +522,7 @@ impl MkvSource {
             // the decoder wants the STREAMINFO block body: skip `fLaC` + the 4-byte block header.
             Codec::Flac { private } => PacketDecoder::new(AudioCodec::Flac, rate, private.get(8..42).map(<[u8]>::to_vec)),
             Codec::Vorbis { headers } if headers.len() == 3 => PacketDecoder::new(AudioCodec::Vorbis, rate, Some(headers.concat())),
-            other => Err(CodecError::Unsupported(format!("{} audio (FilmCraft has no decoder for it)", codec_label(other)))),
+            other => Err(CodecError::Unsupported(format!("{} audio (Freehold Film has no decoder for it)", codec_label(other)))),
         }
     }
 

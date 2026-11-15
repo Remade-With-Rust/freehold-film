@@ -5312,8 +5312,8 @@ pub fn secs(s: f64) -> Tick {
 /// Serialize the project in the current schema and write it (atomically) to `path`. `adopt` =
 /// Save / Save As (the file becomes the project's path and the project is clean); otherwise Save a
 /// Copy. The first save over a file upgraded from an older schema keeps the original as
-/// `<name> (schema vN backup).fcproj`.
-/// A project is named after its file (as in Premiere): `/a/b/Trailer v2.fcproj` → `Trailer v2`.
+/// `<name> (schema vN backup).free-film`.
+/// A project is named after its file (as in Premiere): `/a/b/Trailer v2.free-film` → `Trailer v2`.
 fn project_name_for(path: &str) -> Option<String> {
     let stem = std::path::Path::new(path).file_stem()?.to_string_lossy().to_string();
     (!stem.is_empty()).then_some(stem)
@@ -5325,6 +5325,13 @@ fn name_project(p: &mut filmcraft_project::Project, name: String) {
 }
 
 fn write_project(s: &mut Session, path: &str, adopt: bool) -> Result<Value> {
+    // Freehold: Save over a project FilmCraft saved (`.fcproj`) writes `<name>.free-film` beside it and
+    // leaves the old file as it was. With that name taken, Save keeps to the file that was opened.
+    let renamed = (adopt && s.path.as_deref() == Some(path))
+        .then(|| filmcraft_project::freehold::renamed_project_path(path))
+        .flatten()
+        .filter(|p| s.services.read_file(p).is_err());
+    let path = renamed.as_deref().unwrap_or(path);
     let t0 = web_time::Instant::now();
     // Save As renames the project after its new file (not an edit: no undo step, not dirty).
     if adopt
@@ -5350,6 +5357,9 @@ fn write_project(s: &mut Session, path: &str, adopt: bool) -> Result<Value> {
     if adopt {
         s.path = Some(path.to_string());
         s.previews_follow_path();
+        if renamed.is_some() {
+            s.toast(format!("Saved as {path}; the original file is unchanged"));
+        }
         s.note_recent_project();
         s.saved_revision = s.revision;
         s.loaded_schema = filmcraft_format::SCHEMA_VERSION;
@@ -5358,8 +5368,8 @@ fn write_project(s: &mut Session, path: &str, adopt: bool) -> Result<Value> {
 }
 
 fn schema_backup_path(path: &str, schema: u32) -> String {
-    let stem = path.strip_suffix(".fcproj").unwrap_or(path);
-    format!("{stem} (schema v{schema} backup).fcproj")
+    let stem = filmcraft_project::freehold::strip_project_extension(path);
+    format!("{stem} (schema v{schema} backup).free-film")
 }
 
 /// Make `proj` the session's project (fresh history, media pool and editor state).

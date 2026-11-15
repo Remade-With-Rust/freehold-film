@@ -1,0 +1,90 @@
+# Written by brandkit, from Grid's: upstream Film has no cargo-deny config.
+# Code dependencies follow the same rule as assets (AGENTS.md): permissive licences only.
+# Copyleft (GPL, AGPL, LGPL) is never linked.
+
+[graph]
+all-features = true
+
+[licenses]
+confidence-threshold = 0.9
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "BSL-1.0",
+    "CC0-1.0",
+    # rusty_jpeg: "(MIT OR Apache-2.0) AND IJG". The IJG licence requires an attribution line, which
+    # is in NOTICE.
+    "IJG",
+]
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+wildcards = "allow"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+# Immutable revisions pinned in Cargo.toml: the shared craft libraries (the Freehold branch is
+# patched in by path), the reviewed egui and winit forks, and rusty_json_turbo (Remade With Rust),
+# the serde_json fork patched in for the whole graph.
+allow-git = [
+    "https://github.com/storytold/craft-libs",
+    "https://github.com/storytold/egui",
+    "https://github.com/storytold/winit",
+    "https://github.com/Remade-With-Rust/rusty_json_turbo",
+]
+
+[advisories]
+yanked = "warn"
+ignore = [
+    # Off by default, and off in MATA's build: the `whisper` and `neural-voices` features (Whisper
+    # transcription, Kokoro voices) bring candle, which brings zip 7, and the model downloader, which
+    # uses rustls-rustcrypto 0.0.2-alpha (the newest there is; it pins rustls-webpki 0.102, rsa 0.9 and
+    # crypto-bigint 0.5, with no semver-compatible fixed release). Nothing in Film calls zip's extract
+    # (`brandkit check` fails if that changes), the downloaded models are checked against pinned
+    # SHA-256 sums, the client loads no CRLs and never decrypts with an RSA private key.
+    { id = "RUSTSEC-2026-0367", reason = "zip 7 through candle and filmcraft-tts (off-by-default features); extract never called" },
+    { id = "RUSTSEC-2026-0368", reason = "zip 7 through candle and filmcraft-tts (off-by-default features); extract never called" },
+    { id = "RUSTSEC-2026-0369", reason = "zip 7 through candle and filmcraft-tts (off-by-default features); extract never called" },
+    { id = "RUSTSEC-2026-0429", reason = "zip 7 through candle and filmcraft-tts (off-by-default features); extract never called" },
+    { id = "RUSTSEC-2026-0049", reason = "rustls-webpki 0.102 CRL matching: no CRLs are loaded; off-by-default model downloads" },
+    { id = "RUSTSEC-2026-0098", reason = "rustls-webpki 0.102 name constraints: off-by-default model downloads, models hash-pinned" },
+    { id = "RUSTSEC-2026-0099", reason = "rustls-webpki 0.102 name constraints: off-by-default model downloads, models hash-pinned" },
+    { id = "RUSTSEC-2026-0104", reason = "rustls-webpki 0.102 CRL parsing panic: no CRLs are parsed" },
+    { id = "RUSTSEC-2026-0382", reason = "rustls-webpki 0.102 distrusted intermediates: off-by-default model downloads, models hash-pinned (the updater's 0.103 is on the fixed 0.103.16)" },
+    { id = "RUSTSEC-2023-0071", reason = "rsa Marvin attack is on RSA decryption with a private key; the TLS client never does that" },
+    { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5 timing: through rustls-rustcrypto, no fixed 0.5 release; off-by-default model downloads" },
+    # rmcp's Streamable HTTP clients (fixed in 3.9.0). filmcraft-automation builds rmcp with only the
+    # `server`, `macros` and `transport-io` features (stdio), so that client isn't compiled. The lock
+    # carries rmcp 3.8.0 (which fixes RUSTSEC-2026-0457).
+    { id = "RUSTSEC-2026-0462", reason = "rmcp Streamable HTTP client, not compiled (stdio server only)" },
+    # Unmaintained, no flaw reported, no successor release.
+    { id = "RUSTSEC-2024-0436", reason = "paste unmaintained, compile time only; through gemm in candle (off-by-default whisper)" },
+    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error unmaintained, compile time only; glib-macros behind muda's GTK menus on Linux" },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant unmaintained; Linux a11y stack via accesskit_unix" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names unmaintained; Linux a11y stack via accesskit_unix" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive unmaintained; Linux a11y stack via accesskit_unix" },
+]
+
+# egui's default UI fonts (Ubuntu-Light, Hack, emoji-icon-font): font licences on the AGENTS.md
+# allowlist, attributed as dependency-bundled assets.
+[[licenses.exceptions]]
+crate = "epaint_default_fonts"
+allow = ["OFL-1.1", "Ubuntu-font-1.0"]
+
+# The updater's HTTP client (ureq, through rustls-platform-verifier) carries Mozilla's root
+# certificates as data, licensed CDLA-Permissive-2.0, a permissive data licence.
+[[licenses.exceptions]]
+crate = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]

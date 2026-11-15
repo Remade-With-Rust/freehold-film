@@ -917,7 +917,7 @@ fn opening_presets_folder_scans_the_library() {
     let name = "Dropped While Running";
     let mut preset = serde_json::to_value(&d.app().session.presets.all()[0]).unwrap();
     preset["name"] = json!(name);
-    let file = json!({"format": "filmcraft.effect-presets", "version": 1, "presets": [preset]});
+    let file = json!({"format": "freehold-film.effect-presets", "version": 1, "presets": [preset]});
     std::fs::write(library.join("dropped.json"), serde_json::to_vec(&file).unwrap()).unwrap();
     d.frames(2);
     assert!(!d.app().session.presets.all().iter().any(|p| p.name == name), "nothing scans before the folder opens");
