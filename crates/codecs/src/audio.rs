@@ -605,7 +605,23 @@ fn stream_mux_config(r: &mut filmcraft_bitstream::BitReader) -> Option<LatmConfi
     if r.read_bits(1).ok()? == 1 {
         r.read_bits(8).ok()?; // crcCheckSum
     }
-    Some(LatmConfig { asc: asc_bytes(2, sf as u8, ch as u8), sample_rate: *AAC_RATES.get(sf as usize)?, channels: if ch == 0 { 2 } else { ch } })
+    Some(LatmConfig { asc: asc_bytes(2, sf as u8, ch as u8), sample_rate: *AAC_RATES.get(sf as usize)?, channels: latm_channels(ch as u8)? })
+}
+
+/// Channels for an AudioSpecificConfig `channelConfiguration` (ISO/IEC 14496-3 Table 1.19).
+/// The configuration number is not the channel count: 7 and 12 are 7.1 (8 channels) and 11 is
+/// 6.1 (7). Reading it as a count dropped the last decoded channel of a 7.1 stream, which in
+/// FFmpeg's channel order (rusty_aac) is a surround, not the LFE. 0 (layout in a PCE, which this
+/// parser does not read) keeps upstream's stereo guess; reserved values are refused.
+fn latm_channels(channel_config: u8) -> Option<u32> {
+    match channel_config {
+        0 => Some(2),
+        1..=6 => Some(u32::from(channel_config)),
+        7 | 12 | 14 => Some(8),
+        11 => Some(7),
+        13 => Some(24),
+        _ => None,
+    }
 }
 
 /// The configuration carried in a LOAS frame (`None` if it reuses an earlier one or is not
@@ -1501,5 +1517,49 @@ mod packet_cache_tests {
         }
         assert_eq!(order.len(), MAX_PACKET_CACHE_ENTRIES);
         assert_eq!(packets.len(), MAX_PACKET_CACHE_ENTRIES);
+    }
+}
+
+#[cfg(test)]
+mod latm_channel_tests {
+    use super::*;
+
+    /// A LOAS frame whose StreamMuxConfig carries AAC-LC at 48 kHz with `channel_config`.
+    fn loas_frame(channel_config: u8) -> Vec<u8> {
+        // (value, bits): useSameStreamMux, audioMuxVersion, allStreamsSameTimeFraming,
+        // numSubFrames, numProgram, numLayer, AOT, sf index, channelConfiguration,
+        // frameLengthFlag, dependsOnCoreCoder, extensionFlag, frameLengthType,
+        // latmBufferFullness, otherDataPresent, crcCheckPresent.
+        let fields: [(u32, u32); 16] = [(0, 1), (0, 1), (1, 1), (0, 6), (0, 4), (0, 3), (2, 5), (3, 4), (u32::from(channel_config), 4), (0, 1), (0, 1), (0, 1), (0, 3), (0xFF, 8), (0, 1), (0, 1)];
+        let mut bits = Vec::new();
+        for (v, n) in fields {
+            for i in (0..n).rev() {
+                bits.push(((v >> i) & 1) as u8);
+            }
+        }
+        while bits.len() % 8 != 0 {
+            bits.push(0);
+        }
+        let body: Vec<u8> = bits.chunks(8).map(|c| c.iter().fold(0u8, |a, b| (a << 1) | b)).collect();
+        let len = body.len();
+        let mut frame = vec![0x56, 0xE0 | ((len >> 8) as u8 & 0x1F), len as u8];
+        frame.extend(body);
+        frame
+    }
+
+    #[test]
+    fn latm_channel_count_follows_the_configuration_table_not_its_number() {
+        for (config, channels) in [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6), (7, 8), (11, 7), (12, 8)] {
+            let c = latm_config(&loas_frame(config)).unwrap_or_else(|| panic!("configuration {config} refused"));
+            assert_eq!(c.channels, channels, "configuration {config}");
+            assert_eq!(c.sample_rate, 48_000);
+        }
+    }
+
+    #[test]
+    fn reserved_latm_channel_configurations_are_refused() {
+        for config in [8, 9, 10, 15] {
+            assert_eq!(latm_config(&loas_frame(config)), None, "configuration {config}");
+        }
     }
 }
