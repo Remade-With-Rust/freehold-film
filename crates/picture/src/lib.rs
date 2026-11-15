@@ -442,15 +442,27 @@ fn gif_canvas(mut dec: rusty_gif::Decoder<Cursor<&[u8]>>, limits: &Limits) -> Im
     let (width, height) = (u32::from(dec.width()), u32::from(dec.height()));
     check_limits(limits, width, height, u64::from(width) * u64::from(height) * 4)?;
     let (cw, ch) = (width as usize, height as usize);
-    let frame = dec.read_next_frame().map_err(gif)?.ok_or_else(|| decoding(ImageFormat::Gif, "GIF without a frame"))?;
-    let (fl, ft, fw) = (usize::from(frame.left), usize::from(frame.top), usize::from(frame.width));
-    // A frame that is the whole canvas is the picture: no canvas to fill and copy into.
-    if (fl, ft, fw, usize::from(frame.height)) == (0, 0, cw, ch) && frame.buffer.len() == cw * ch * 4 {
-        return Ok(DynamicImage::ImageRgba8(buffer::<Rgba<u8>>(width, height, frame.buffer.to_vec())?));
+    // The frame's header, then its pixels into a buffer of ours, as image's GifDecoder read them:
+    // `read_next_frame` would decode into the decoder's own buffer (one more copy of the picture)
+    // under rusty_gif's 50 MB frame cap, which image didn't apply (EffectCraft house ffad00cd).
+    let frame = dec.next_frame_info().map_err(gif)?.ok_or_else(|| decoding(ImageFormat::Gif, "GIF without a frame"))?;
+    let (fl, ft, fw, fh) = (usize::from(frame.left), usize::from(frame.top), usize::from(frame.width), usize::from(frame.height));
+    // A frame that is the whole canvas is the picture: it decodes straight into it.
+    if (fl, ft, fw, fh) == (0, 0, cw, ch) {
+        let mut px = vec![0u8; cw * ch * 4];
+        dec.read_into_buffer(&mut px).map_err(gif)?;
+        return Ok(DynamicImage::ImageRgba8(buffer::<Rgba<u8>>(width, height, px)?));
     }
+    // Any other frame decodes into its own buffer, counted with the canvas against the limit.
+    let frame_bytes = (fw * fh * 4) as u64;
+    if limits.max_alloc.is_some_and(|m| frame_bytes + (cw * ch * 4) as u64 > m) {
+        return Err(limit(LimitErrorKind::InsufficientMemory));
+    }
+    let mut pixels = vec![0u8; fw * fh * 4];
+    dec.read_into_buffer(&mut pixels).map_err(gif)?;
     let mut canvas = vec![0u8; cw * ch * 4];
     if fw > 0 {
-        for (y, row) in frame.buffer.chunks_exact(fw * 4).enumerate() {
+        for (y, row) in pixels.chunks_exact(fw * 4).enumerate() {
             let cy = ft + y;
             if cy >= ch {
                 break;

@@ -143,6 +143,36 @@ fn gif_first_frame_lands_on_its_canvas() {
     assert_eq!(img.get_pixel(2, 2).0, [255, 0, 0, 255]);
 }
 
+/// Ported from EffectCraft house ffad00cd: a frame whose RGBA is over rusty_gif's own 50 MB cap
+/// (3,600 x 3,600 is 51.8 MB) reads as image read it, still and frames, since image applied only
+/// its own limits (512 MiB by default). Freehold Film -1 refused this file.
+#[test]
+fn a_gif_frame_over_50_mb_reads_as_image_read_it() {
+    use image::AnimationDecoder;
+    let (w, h) = (3600u16, 3600u16);
+    let palette = [10u8, 20, 30, 200, 0, 0];
+    let mut out = Vec::new();
+    {
+        let mut enc = rusty_gif::Encoder::new(&mut out, w, h, &palette).unwrap();
+        let px: Vec<u8> = (0..usize::from(w) * usize::from(h)).map(|i| u8::from(i % 7 == 0)).collect();
+        let mut first = rusty_gif::Frame::from_indexed_pixels(w, h, px, None);
+        first.delay = 5;
+        enc.write_frame(&first).unwrap();
+        let mut second = rusty_gif::Frame::from_indexed_pixels(4, 4, vec![1u8; 16], None);
+        (second.left, second.top, second.delay) = (100, 200, 5);
+        enc.write_frame(&second).unwrap();
+    }
+    let still = load(&out).unwrap();
+    assert!(still == image::load_from_memory(&out).unwrap(), "the still differs from image's");
+    let theirs: Vec<_> = image::codecs::gif::GifDecoder::new(Cursor::new(&out)).unwrap().into_frames().collect_frames().unwrap();
+    let ours: Vec<_> = GifDecoder::new(Cursor::new(&out)).unwrap().into_frames().collect_frames().unwrap();
+    assert_eq!(ours.len(), 2);
+    assert_eq!(theirs.len(), 2);
+    for (a, b) in ours.iter().zip(&theirs) {
+        assert!(a.buffer() == b.buffer(), "a frame differs from image's");
+    }
+}
+
 #[test]
 fn gif_and_webp_round_trip() {
     let px = rgba(9, 5);
