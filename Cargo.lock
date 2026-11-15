@@ -2160,6 +2160,7 @@ dependencies = [
  "filmcraft-time",
  "image",
  "rayon",
+ "rusty_flac",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5932,9 +5933,9 @@ dependencies = [
 
 [[package]]
 name = "rusty_flac"
-version = "0.2.2"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c92a2a83d47ba867b3b0130da88604aed5e30cad981e2c040c5b37208e796803"
+checksum = "0e51dfecb0b6c09f8c11adb98fa5dd8e589098ab80aa92a2e56e858441ed0ea6"
 
 [[package]]
 name = "rusty_gif"

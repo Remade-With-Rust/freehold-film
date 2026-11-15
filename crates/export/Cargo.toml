@@ -37,6 +37,9 @@ web-time = "1"
 # TIFF and BMP.
 image = { version = "0.25", default-features = false, features = ["tiff", "bmp"] }
 filmcraft-picture = { workspace = true }
+# FLAC encode (.flac export, FLAC in MP4/MOV) with the Remade With Rust encoder (craft-audio keeps the
+# AAC encoder only).
+rusty_flac = { workspace = true }
 
 [dev-dependencies]
 filmcraft-testkit = { workspace = true }

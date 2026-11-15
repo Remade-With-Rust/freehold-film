@@ -67,9 +67,9 @@ impl AudioEncoder for AacEncoder {
     }
 }
 
-/// FLAC (our encoder) in MP4 / QuickTime: one frame of 4096 samples per access unit.
+/// FLAC (rusty_flac) in MP4 / QuickTime: one frame of 4096 samples per access unit.
 pub(crate) struct FlacAudio {
-    enc: craft_audio::flac::Encoder,
+    enc: crate::house_flac::Encoder,
     format: SampleFormat,
     /// Samples of the frame `flush` returns (shorter than a full block).
     tail: u32,
@@ -78,10 +78,7 @@ pub(crate) struct FlacAudio {
 impl FlacAudio {
     pub(crate) fn new(sample_rate: u32, channels: u32, s: &ExportSettings) -> Result<Self> {
         let format = s.audio.sample_format();
-        let ch = u8::try_from(channels).map_err(|_| ExportError::Unsupported("FLAC: too many audio channels".into()))?;
-        let mut cfg = craft_audio::flac::EncoderConfig::new(sample_rate, ch, format.bits() as u8);
-        cfg.level = s.audio.flac_level.min(8);
-        let enc = craft_audio::flac::Encoder::new(cfg).map_err(|e| ExportError::Unsupported(format!("FLAC: {e}")))?;
+        let enc = crate::house_flac::Encoder::new(sample_rate, channels, u32::from(format.bits()), s.audio.flac_level)?;
         Ok(FlacAudio { enc, format, tail: 0 })
     }
 }
@@ -93,7 +90,7 @@ impl AudioEncoder for FlacAudio {
     fn encode(&mut self, planar: &[Vec<f32>]) -> Result<Vec<Vec<u8>>> {
         let ints: Vec<Vec<i32>> = planar.iter().map(|c| c.iter().map(|&s| self.format.quantise(s)).collect()).collect();
         let refs: Vec<&[i32]> = ints.iter().map(Vec::as_slice).collect();
-        self.enc.encode_frames(&refs).map_err(|e| ExportError::Encode(format!("FLAC: {e}")))
+        self.enc.encode_frames(&refs)
     }
     fn flush(&mut self) -> Result<Vec<Vec<u8>>> {
         Ok(self.flush_timed()?.into_iter().map(|(au, _)| au).collect())

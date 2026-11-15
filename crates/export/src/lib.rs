@@ -48,6 +48,7 @@ use serde::{Deserialize, Serialize};
 mod convert;
 mod encoders;
 mod format;
+mod house_flac;
 mod output;
 mod registry;
 mod run;

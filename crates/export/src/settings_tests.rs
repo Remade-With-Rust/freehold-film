@@ -1781,11 +1781,11 @@ fn own_importer_reads_32_bit_flac_at_full_scale() {
     let extremes: Vec<i32> = (0..n).map(|i| if i % 3 == 0 { i32::MAX } else { i32::MIN + 1 }).collect();
     for level in [0u8, 5, 8] {
         let mut enc =
-            craft_audio::flac::Encoder::new(craft_audio::flac::EncoderConfig { level, ..craft_audio::flac::EncoderConfig::new(48_000, 2, 32) }).unwrap();
-        let mut file = enc.header(&[]);
+            crate::house_flac::Encoder::new(48_000, 2, 32, level).unwrap();
+        let mut file = enc.header();
         file.extend(enc.encode(&[&extremes, &noise]).unwrap());
         file.extend(enc.finish());
-        let at = craft_audio::flac::STREAMINFO_OFFSET as usize;
+        let at = crate::house_flac::STREAMINFO_OFFSET as usize;
         file[at..at + 34].copy_from_slice(&enc.streaminfo());
         let src = filmcraft_codecs::open_bytes("x.flac", file.into()).unwrap_or_else(|e| panic!("level {level}: {e}"));
         let a = src.audio(0, n, 48_000).unwrap();
