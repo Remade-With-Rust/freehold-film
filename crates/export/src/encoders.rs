@@ -36,9 +36,10 @@ pub(crate) fn mjpeg_factory(format: Format, w: u32, h: u32, rate: FrameRate, s: 
     (format == Format::Mjpeg).then(|| Ok(Box::new(MjpegEncoder { w: w as u16, h: h as u16, quality: s.quality.clamp(1, 100), rate }) as Box<dyn VideoEncoder>))
 }
 
-/// AAC-LC 5.1 (craft-audio's encoder). rusty_aac 2.1 codes 5.1 with each channel's level off by up
-/// to 2.4 dB and a waveform SNR of 5–10 dB on steady tones at 320 kbps (craft-audio: 26–28 dB), so
-/// surround stays here until that is fixed upstream (remade_ffmpeg_rs#111), as surround Opus does.
+/// AAC-LC 5.1 (craft-audio's encoder). rusty_aac 2.1.1 fixed a lone centre channel, but with all six
+/// channels carrying tones and noise it still moves their levels by up to +3.6 dB, with a waveform SNR
+/// of 5–16 dB per channel at 320 kbps (craft-audio: within 0.03 dB, 26–28 dB), so surround stays here
+/// until that is fixed upstream (remade_ffmpeg_rs#129), as surround Opus does.
 struct SurroundAacEncoder {
     enc: craft_audio::aac::Encoder,
     rate: u32,

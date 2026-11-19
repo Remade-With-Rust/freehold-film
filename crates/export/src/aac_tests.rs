@@ -23,12 +23,24 @@ const HZ: [f64; 6] = [500.0, 700.0, 900.0, 60.0, 1300.0, 1700.0];
 struct Tones {
     info: MediaInfo,
     channels: usize,
+    /// Amplitude of a white noise added to every channel (independent per channel); 0 for none.
+    noise: f32,
 }
 
 fn tone(c: usize, i: i64) -> f32 {
     let t = i as f64 / f64::from(SR);
     let swell = 0.6 + 0.4 * (2.0 * std::f64::consts::PI * 0.7 * t).sin();
     (0.25 * swell * (2.0 * std::f64::consts::PI * HZ[c] * t).sin()) as f32
+}
+
+/// Deterministic white noise in [-0.5, 0.5) for channel `c` at sample `i` (a hash, so any start reads
+/// the same samples).
+fn noise(c: usize, i: i64) -> f32 {
+    let mut x = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (c as u64 + 1).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+    x ^= x >> 29;
+    x = x.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x ^= x >> 32;
+    (x >> 40) as f32 / (1u64 << 24) as f32 - 0.5
 }
 
 impl MediaSource for Tones {
@@ -39,12 +51,18 @@ impl MediaSource for Tones {
         Err(MediaError::Unsupported("audio only".into()))
     }
     fn audio(&self, start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<AudioBuffer> {
-        Ok(AudioBuffer { sample_rate, channels: (0..self.channels).map(|c| (0..frames).map(|i| tone(c, start + i as i64)).collect()).collect() })
+        let at = |c: usize, i: i64| tone(c, i) + self.noise * noise(c, i);
+        Ok(AudioBuffer { sample_rate, channels: (0..self.channels).map(|c| (0..frames).map(|i| at(c, start + i as i64)).collect()).collect() })
     }
 }
 
 /// A 320×180 sequence whose one audio track holds 3 s of the tones: stereo, or 5.1 with a 5.1 mix.
 fn project(channels: usize) -> (Arc<Project>, ItemId, SourceMap) {
+    project_with_noise(channels, 0.0)
+}
+
+/// [`project`] with white noise of amplitude `noise` added to every channel.
+fn project_with_noise(channels: usize, noise: f32) -> (Arc<Project>, ItemId, SourceMap) {
     let mut p = Project::new("aac");
     let info = MediaInfo {
         name: "tones".into(),
@@ -82,7 +100,7 @@ fn project(channels: usize) -> (Arc<Project>, ItemId, SourceMap) {
     q.audio_tracks[0].channels = layout;
     q.audio_tracks[0].items.push(ai);
     let mut m = SourceMap::default();
-    m.0.insert(id, Arc::new(Tones { info, channels }) as Arc<dyn MediaSource>);
+    m.0.insert(id, Arc::new(Tones { info, channels, noise }) as Arc<dyn MediaSource>);
     (Arc::new(p), seq, m)
 }
 
@@ -304,6 +322,29 @@ fn aac_51_keeps_every_channel_in_its_place() {
             assert!(own > 100.0 * power_at(x, *hz), "channel {c} carries channel {o}'s tone ({hz} Hz)");
         }
     }
+}
+
+/// Tones and noise on all six channels at once: rusty_aac 2.1.1 handles a lone centre, but here it
+/// moves the channels' levels by up to +3.6 dB (remade_ffmpeg_rs#129), which is why 5.1 stays on
+/// craft-audio's encoder; this fails if 5.1 goes to rusty_aac before that is fixed.
+#[test]
+fn aac_51_with_every_channel_busy_keeps_every_level() {
+    let (p, seq, m) = project_with_noise(6, 0.03);
+    let (wav, m4a) = (out_path("s51n.wav"), out_path("s51n.m4a"));
+    let range = 3 * TICKS_PER_SECOND;
+    export(&p, seq, &settings(Format::Wav, &wav, 6, range), &m, &Progress::default()).unwrap();
+    export(&p, seq, &settings(Format::Aac, &m4a, 6, range), &m, &Progress::default()).unwrap();
+    let t = aac_track(&m4a);
+    assert_eq!(t.channel_config, 6, "AAC channel configuration 6");
+    let reference = read_wav24(&wav);
+    let shown = trim(&decode_rusty(&t), &t);
+    for (c, (x, r)) in shown.iter().zip(&reference).enumerate() {
+        let level = |v: &[f32]| (v.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / v.len() as f64).sqrt();
+        let db = 20.0 * (level(x) / level(r)).log10();
+        assert!(db.abs() < 0.5, "channel {c} is {db:+.2} dB off");
+    }
+    let snr = snr_db(&shown, &reference);
+    assert!(snr > 20.0, "5.1 SNR {snr:.2} dB");
 }
 
 #[test]
