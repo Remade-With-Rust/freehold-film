@@ -267,14 +267,14 @@ fn prefs_set_validates_and_reset_works_per_category() {
     set(&mut s, "labels.defaults.movie", json!("Rose"));
     set(&mut s, "timeline.autoScroll", json!("smoothScroll"));
     set(&mut s, "general.showToolTips", json!(false));
-    s.prefs.general.recent_projects = vec!["/a.fcproj".into()];
+    s.prefs.general.recent_projects = vec!["/a.free-film".into()];
     // reset one category
     s.execute("prefs.reset", json!({"category": "timeline"})).unwrap();
     assert_eq!(s.prefs.timeline.auto_scroll, "pageScroll");
     assert_eq!(s.prefs.labels.defaults.movie, Label::Rose, "other categories keep their values");
     s.execute("prefs.reset", json!({"category": "general"})).unwrap();
     assert!(s.prefs.general.show_tool_tips);
-    assert_eq!(s.prefs.general.recent_projects, ["/a.fcproj"], "recent projects survive a reset");
+    assert_eq!(s.prefs.general.recent_projects, ["/a.free-film"], "recent projects survive a reset");
     assert!(s.execute("prefs.reset", json!({"category": "nope"})).is_err());
     s.execute("prefs.reset", json!({})).unwrap();
     assert_eq!(s.prefs, Preferences::default());
@@ -446,8 +446,8 @@ fn default_media_scaling() {
 fn recent_projects_are_remembered() {
     let dir = tmp_dir("prefs-recent");
     let mut s = demo();
-    let a = dir.join("a.fcproj").to_string_lossy().into_owned();
-    let b = dir.join("b.fcproj").to_string_lossy().into_owned();
+    let a = dir.join("a.free-film").to_string_lossy().into_owned();
+    let b = dir.join("b.free-film").to_string_lossy().into_owned();
     s.execute("file.saveAs", json!({"path": a})).unwrap();
     s.execute("file.saveAs", json!({"path": b})).unwrap();
     s.execute("file.open", json!({"path": a})).unwrap();
@@ -828,7 +828,7 @@ fn auto_transcribe_sequence_clips_do_not_change_opened_documents() {
     let (mut s, _, calls) = sequence_transcription_session(&dir, "ok", 200);
     s.execute("source.insert", json!({})).unwrap();
     let saved = s.project.to_json();
-    let path = dir.join("project.fcproj");
+    let path = dir.join("project.free-film");
     std::fs::write(&path, &saved).unwrap();
     s.execute("file.newProject", json!({})).unwrap();
     set(&mut s, "mediaAnalysis.autoTranscribe", json!(true));

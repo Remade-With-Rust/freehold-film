@@ -1,4 +1,5 @@
 mod audio51_ui;
+mod freehold_paths_ui;
 mod audio_fx_editor_ui;
 mod caption_copy_paste_ui;
 mod caption_export_ui;

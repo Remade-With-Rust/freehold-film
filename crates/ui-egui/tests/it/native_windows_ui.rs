@@ -247,7 +247,7 @@ fn the_open_project_prompt_blocks_native_windows() {
     assert_eq!(d.element("panel.menu.Timeline")["enabled"], json!(true));
     d.ok("engine.execute", json!({"command": "sequence.addTracks", "params": {}}));
     assert!(d.app().session.is_dirty());
-    let chosen = std::env::temp_dir().join(format!("fc-native-open-project-prompt-{}.fcproj", std::process::id()));
+    let chosen = std::env::temp_dir().join(format!("fc-native-open-project-prompt-{}.free-film", std::process::id()));
     let chosen = chosen.to_string_lossy().into_owned();
     d.harness.state_mut().hooks.pick_open_project = Some(Box::new(move || Some(chosen.clone())));
     d.ok("ui.menu.invoke", json!({"id": "file.open"}));

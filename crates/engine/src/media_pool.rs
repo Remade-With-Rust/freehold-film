@@ -211,6 +211,7 @@ impl MediaPool {
     /// The user picked `path` in this session (import, Link Media): open it as given.
     pub fn allow(&self, path: &str) {
         self.stored.write().unwrap_or_else(PoisonError::into_inner).remove(path);
+        crate::freehold_paths::clear_refused(path);
     }
 
     /// The file to open for `path`, a media or proxy path of the project: a stored path as
@@ -219,6 +220,10 @@ impl MediaPool {
         // The web host reads only the files the user gave it, under its own virtual paths.
         if cfg!(target_arch = "wasm32") {
             return Ok(path.to_string());
+        }
+        // Freehold: a file beside the project with a clip's name but not its content is not followed
+        if crate::freehold_paths::is_refused(path) {
+            return Err(crate::doc_path::NotFollowed::Refused(crate::doc_path::Refused::Invalid));
         }
         match self.stored.read().unwrap_or_else(PoisonError::into_inner).get(path) {
             Some(document) => crate::doc_path::resolve(path, document.as_deref()),

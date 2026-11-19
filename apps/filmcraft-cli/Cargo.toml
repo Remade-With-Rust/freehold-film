@@ -1,6 +1,6 @@
 [package]
 name = "filmcraft-cli"
-description = "FilmCraft headless CLI and MCP server"
+description = "Freehold Film headless CLI and MCP server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,7 +9,7 @@ license.workspace = true
 workspace = true
 
 [[bin]]
-name = "filmcraft-cli"
+name = "freehold-film-cli"
 path = "src/main.rs"
 
 [features]
@@ -18,7 +18,7 @@ default = []
 whisper = ["filmcraft-engine/whisper", "filmcraft-engine/speech-download"]
 
 [dependencies]
-rusty_alloc-api = { workspace = true }
+rusty_alloc-api = { workspace = true, features = ["secure"] }
 filmcraft-engine = { workspace = true }
 filmcraft-export = { workspace = true }
 filmcraft-project = { workspace = true }

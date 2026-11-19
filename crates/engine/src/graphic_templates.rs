@@ -1,10 +1,10 @@
 //! Graphics templates, responsive design, per-character styles, source graphics and font
 //! replacement (M10.7).
 //!
-//! - **Templates** (`graphics.template.*`): FilmCraft's own `.fcgt` format
+//! - **Templates** (`graphics.template.*`): FilmCraft's own `.free-film-template` format
 //!   ([`filmcraft_project::gtemplate`]). Built-in templates are original designs in code; user
-//!   templates live in `<data dir>/Graphics Templates/*.fcgt`. Export As Motion Graphics Template
-//!   makes one from a graphic clip with chosen editable properties; Install copies a `.fcgt` into
+//!   templates live in `<data dir>/Graphics Templates/*.free-film-template`. Export As Motion Graphics Template
+//!   makes one from a graphic clip with chosen editable properties; Install copies a `.free-film-template` into
 //!   the user folder (Adobe `.mogrt` files are refused without being opened); Apply places a new
 //!   graphic clip; `graphics.template.set` edits a placed template's properties.
 //! - **Responsive design:** `graphics.setRoll` (roll / crawl options), `graphics.setResponsiveTime`
@@ -81,7 +81,7 @@ pub fn library(s: &Session) -> Vec<LibraryEntry> {
         && let Some(Ok(mut names)) = s.services.list_dir(&dir.to_string_lossy())
     {
         names.sort();
-        for n in names.into_iter().filter(|n| n.to_ascii_lowercase().ends_with(&format!(".{TEMPLATE_EXTENSION}"))) {
+        for n in names.into_iter().filter(|n| filmcraft_project::freehold::is_template_name(n)) {
             let path = dir.join(&n).to_string_lossy().to_string();
             if let Ok(b) = s.services.read_file(&path)
                 && let Ok(t) = GraphicsTemplate::from_bytes(&b)
@@ -97,14 +97,14 @@ fn is_mogrt(path: &str) -> bool {
     path.to_ascii_lowercase().ends_with(".mogrt")
 }
 
-const MOGRT: &str = "FilmCraft does not open Adobe .mogrt files (or other applications' template packages); it reads only its own .fcgt graphics templates";
+const MOGRT: &str = "Freehold Film does not open Adobe .mogrt files (or other applications' template packages); it reads only its own .free-film-template graphics templates";
 
-/// Find a template by id, name (case-insensitive) or `.fcgt` path.
+/// Find a template by id, name (case-insensitive) or `.free-film-template` path.
 pub fn find_template(s: &Session, key: &str) -> Result<LibraryEntry> {
     if is_mogrt(key) {
         return Err(EngineError::Other(MOGRT.into()));
     }
-    if key.to_ascii_lowercase().ends_with(&format!(".{TEMPLATE_EXTENSION}")) || key.contains('/') || key.contains('\\') {
+    if filmcraft_project::freehold::is_template_name(key) || key.contains('/') || key.contains('\\') {
         let b = s.services.read_file(key).map_err(|e| EngineError::Other(format!("{key}: {e}")))?;
         let t = GraphicsTemplate::from_bytes(&b).map_err(|e| EngineError::Other(format!("{key}: {e}")))?;
         return Ok(LibraryEntry { template: t, path: Some(key.to_string()) });
@@ -516,7 +516,7 @@ fn export_template(s: &mut Session, p: &Value) -> Result<Value> {
     let path = match str_p(p, "path") {
         Some(x) => {
             if is_mogrt(x) {
-                return Err(bad("graphics.template.export", "graphics templates are saved as .fcgt"));
+                return Err(bad("graphics.template.export", "graphics templates are saved as .free-film-template"));
             }
             x.to_string()
         }
@@ -1209,7 +1209,7 @@ pub fn commands() -> Vec<CommandSpec> {
             "graphics.template.install",
             "Install Motion Graphics Template…",
             G,
-            r#"{"path":str (a .fcgt file; Adobe .mogrt files are refused)}"#,
+            r#"{"path":str (a .free-film-template file; Adobe .mogrt files are refused)}"#,
             always,
             install_template,
         ),

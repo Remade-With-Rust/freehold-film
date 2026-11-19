@@ -70,7 +70,7 @@ const BLEND_XML: &[(&str, u32)] = &[
 ];
 
 fn generator_from(name: &str, id: &str, report: &mut Report) -> Generator {
-    if let Some(json) = id.strip_prefix("filmcraft:")
+    if let Some(json) = id.strip_prefix("freehold-film:").or_else(|| id.strip_prefix("filmcraft:").filter(|_| filmcraft_project::freehold::reads_old("filmcraft:")))
         && let Ok(g) = serde_json::from_str::<Generator>(json)
     {
         return g;
@@ -1150,9 +1150,9 @@ impl Exp<'_, '_> {
                 return;
             }
             other => {
-                self.report.info(format!("generator \"{}\" is written with a FilmCraft effect id", other.label()));
+                self.report.info(format!("generator \"{}\" is written with a Freehold Film effect id", other.label()));
                 self.w.text("name", other.label());
-                self.w.text("effectid", format!("filmcraft:{}", serde_json::to_string(other).unwrap_or_default()));
+                self.w.text("effectid", format!("freehold-film:{}", serde_json::to_string(other).unwrap_or_default()));
             }
         }
         self.w.text("effectcategory", "Matte");

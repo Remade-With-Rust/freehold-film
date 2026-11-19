@@ -106,7 +106,7 @@ pub fn run(s: &mut Session, p: &Value) -> Result<Value> {
         .or_else(|| s.path.as_deref().and_then(|x| Path::new(x).file_stem()).map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_else(|| s.project.name.clone());
     let dest_dir = PathBuf::from(&dest);
-    let project_path = dest_dir.join(format!("{name}.fcproj")).to_string_lossy().into_owned();
+    let project_path = dest_dir.join(format!("{name}.free-film")).to_string_lossy().into_owned();
 
     // ---- the new project
     let mut proj = (*s.project).clone();
@@ -323,7 +323,7 @@ fn execute(
     if let Some((from, to)) = previews {
         bytes += copy_dir(&from, &to).map_err(|e| format!("copying previews: {e}"))?;
     }
-    let data = filmcraft_format::encode(&proj, false);
+    let data = crate::freehold_paths::file_bytes(&proj, project_path);
     filmcraft_format::atomic_write(Path::new(project_path), &data).map_err(|e| format!("{project_path}: {e}"))?;
     prog.done.fetch_add(1, Ordering::Relaxed);
     Ok(bytes + data.len() as u64)

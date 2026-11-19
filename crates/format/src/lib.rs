@@ -1,9 +1,9 @@
-//! `.fcproj` project files.
+//! `.free-film` project files.
 //!
 //! A project file is UTF-8 JSON with an explicit schema version:
 //!
 //! ```json
-//! { "format": "filmcraft.project", "schema_version": 2, "generator": "FilmCraft 0.1.0", "project": { … } }
+//! { "format": "freehold-film.project", "schema_version": 2, "generator": "FilmCraft 0.1.0", "project": { … } }
 //! ```
 //!
 //! - **Versioning.** [`SCHEMA_VERSION`] is the version this build writes. Older files are upgraded on
@@ -13,7 +13,7 @@
 //! - **Atomic saves.** [`atomic_write`] writes a temp file in the destination directory, fsyncs it,
 //!   renames it over the target and fsyncs the directory: a crash or power cut during a save leaves
 //!   either the old file or the new one, never a torn mix.
-//! - **Auto-save naming/rotation** lives in [`autosave`] (`<name>-YYYY-MM-DD_HH-MM-SS.fcproj` in an
+//! - **Auto-save naming/rotation** lives in [`autosave`] (`<name>-YYYY-MM-DD_HH-MM-SS.free-film` in an
 //!   `Auto-Save` folder next to the project, oldest pruned beyond the version limit).
 //!
 //! Schema history:
@@ -54,7 +54,7 @@ use serde_json::Value;
 pub use atomic::{atomic_write, atomic_write_new};
 
 /// The `format` tag written in every envelope.
-pub const FORMAT_ID: &str = "filmcraft.project";
+pub const FORMAT_ID: &str = "freehold-film.project";
 
 /// A migration upgrades a whole document from schema `n` to `n + 1`.
 pub type Migration = fn(Value) -> Result<Value, String>;
@@ -74,10 +74,10 @@ pub const OLDEST_SCHEMA: u32 = 1;
 
 #[derive(Debug, thiserror::Error)]
 pub enum FormatError {
-    #[error("not a FilmCraft project: {0}")]
+    #[error("not a Freehold Film project: {0}")]
     NotAProject(String),
     #[error(
-        "this project was saved by a newer version of FilmCraft (project schema v{found}); this build reads up to v{supported}. Update FilmCraft to open it."
+        "this project was saved by a newer version of Freehold Film (project schema v{found}); this build reads up to v{supported}. Update Freehold Film to open it."
     )]
     TooNew { found: u32, supported: u32 },
     #[error("project schema v{found} is too old for this build (oldest supported: v{oldest})")]
@@ -110,7 +110,7 @@ impl Loaded {
 
 /// Writer identification stored in the envelope.
 pub fn generator() -> String {
-    format!("FilmCraft {}", env!("CARGO_PKG_VERSION"))
+    format!("Freehold Film {}", env!("CARGO_PKG_VERSION"))
 }
 
 #[derive(Serialize)]
@@ -137,7 +137,9 @@ struct EnvelopeIn {
 impl EnvelopeIn {
     fn loaded(self, schema_version: u32) -> Loaded {
         let view = self.view.and_then(|v| serde_json::from_value(v).ok());
-        Loaded { project: self.project, schema_version, generator: self.generator, view }
+        let mut project = self.project;
+        filmcraft_project::freehold::read_old_settings(&mut project.settings);
+        Loaded { project, schema_version, generator: self.generator, view }
     }
 }
 
@@ -182,7 +184,7 @@ pub fn detect_version(doc: &Value) -> Result<u32, FormatError> {
 fn probe_version(p: &Probe) -> Result<u32, FormatError> {
     if let Some(v) = p.schema_version {
         if let Some(f) = &p.format
-            && f != FORMAT_ID
+            && !filmcraft_project::freehold::is_format(f, FORMAT_ID)
         {
             return Err(FormatError::NotAProject(format!("format is `{f}`, expected `{FORMAT_ID}`")));
         }
@@ -321,7 +323,7 @@ fn v1_to_v2(doc: Value) -> Result<Value, String> {
     Ok(serde_json::json!({
         "format": FORMAT_ID,
         "schema_version": 2,
-        "generator": "FilmCraft (schema v1)",
+        "generator": "Freehold Film (schema v1)",
         "project": Value::Object(project),
     }))
 }
@@ -586,7 +588,7 @@ mod tests {
         v["schema_version"] = Value::from(SCHEMA_VERSION + 1);
         let e = decode(&serde_json::to_vec(&v).unwrap()).unwrap_err();
         assert!(matches!(e, FormatError::TooNew { .. }));
-        assert!(e.to_string().contains("newer version of FilmCraft"), "{e}");
+        assert!(e.to_string().contains("newer version of Freehold Film"), "{e}");
     }
 
     #[test]

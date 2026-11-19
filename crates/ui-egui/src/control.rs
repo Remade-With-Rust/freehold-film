@@ -717,7 +717,7 @@ pub fn save_screenshot_with_ppp(image: &egui::ColorImage, path: Option<&str>, cr
     let path = match path {
         Some(p) => p.to_string(),
         None => match filmcraft_engine::private_temp_dir() {
-            Ok(d) => d.join("filmcraft-screenshot.png").to_string_lossy().to_string(),
+            Ok(d) => d.join("freehold-film-screenshot.png").to_string_lossy().to_string(),
             Err(e) => return json!({"ok": false, "error": format!("no private temporary folder: {e}")}),
         },
     };

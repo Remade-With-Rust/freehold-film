@@ -420,7 +420,7 @@ fn review_generators_without_valid_item_ids_keep_legacy_sharing() {
     for identity in [None, Some(json!(null)), Some(json!(-1)), Some(json!("invalid")), Some(json!({})), Some(json!([]))] {
         let mut doc = doc.clone();
         for clip in doc["tracks"]["children"][0]["children"].as_array_mut().unwrap() {
-            let meta = clip["media_references"]["DEFAULT_MEDIA"]["metadata"]["filmcraft"].as_object_mut().unwrap();
+            let meta = clip["media_references"]["DEFAULT_MEDIA"]["metadata"]["freehold-film"].as_object_mut().unwrap();
             meta.remove("item");
             if let Some(ref identity) = identity {
                 meta.insert("item".into(), identity.clone());
