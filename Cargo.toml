@@ -15,12 +15,12 @@ repository = "https://github.com/storytold/filmcraft"
 # two owners). Each program declares it once, in apps/*/src/main.rs; libraries never do.
 rusty_alloc-api = "2.2.7"
 # Remade With Rust audio codecs (pure Rust), at SoundCraft's and DeckCraft's versions, in place of
-# symphonia: MP3 (rusty_mp3), FLAC decode and encode (rusty_flac; encode also replaced craft-audio's), Vorbis (rusty_vorbis), AAC object types craft-audio
-# doesn't decode (rusty_aac). ALAC stays on craft-audio: there is no house ALAC decoder yet.
+# symphonia: MP3 (rusty_mp3), FLAC decode and encode (rusty_flac; encode also replaced craft-audio's), Vorbis (rusty_vorbis), AAC decode, and AAC
+# encode (rusty_aac 2.1's streaming encoder, in place of craft-audio's). ALAC stays on craft-audio: there is no house ALAC decoder yet.
 rusty_mp3 = "1.0.5"
 rusty_flac = "0.5.1"
 rusty_vorbis = "0.1.2"
-rusty_aac = "2.0.1"
+rusty_aac = "2.1.0"
 rusty-opus = "1.1.1"
 # Ogg demuxing (Remade With Rust remade_ffmpeg_rs family), at SoundCraft's version.
 rff-core = "0.4.3"
@@ -94,12 +94,12 @@ rayon = "1"
 proptest = "1"
 roxmltree = "0.21"
 craft-docpath = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "b72cb4d68ca09cf067f144afc1f13abe1e82e1ed" }
-# The audio codecs left on craft-libs (AAC and FLAC encode, AC-3/E-AC-3, MP1/MP2, ALAC: no house crate
+# The audio codecs left on craft-libs (AC-3/E-AC-3, MP1/MP2, ALAC: no house crate
 # covers them yet; surround Opus, see crates/codecs/src/audio.rs) and the containers come from craft-libs;
 # AAC and mono/stereo Opus decode are Remade With Rust. Both
 # are on one commit, so the types they share (CodecParams, ByteSource) are the same.
 craft-media = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "b72cb4d68ca09cf067f144afc1f13abe1e82e1ed", default-features = false }
-craft-audio = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "b72cb4d68ca09cf067f144afc1f13abe1e82e1ed", default-features = false, features = ["aac-encode", "rayon", "ac3-decode", "mpa-decode", "alac-decode", "opus-decode"] }
+craft-audio = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "b72cb4d68ca09cf067f144afc1f13abe1e82e1ed", default-features = false, features = ["ac3-decode", "mpa-decode", "alac-decode", "opus-decode"] }
 
 # ui
 # Shared frontend components; keep this dependency above the engine boundary.

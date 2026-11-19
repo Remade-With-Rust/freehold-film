@@ -1,5 +1,5 @@
 //! AAC Audio: the sequence mix alone, AAC-LC from the same encoder as the MPEG-4 movies, in an
-//! MPEG-4 audio file (`.m4a`, the encoder delay signalled by an edit list) or, when the path ends
+//! MPEG-4 audio file (`.m4a`, the encoder delay and padding trimmed by an edit list) or, when the path ends
 //! in `.aac`, a raw ADTS stream (ISO/IEC 14496-3 §1.A.2; one header per access unit, no CRC). ADTS
 //! cannot signal the encoder delay, so a player starts it with the priming samples.
 
@@ -134,9 +134,16 @@ pub(crate) fn export(
     } else {
         let mut opts = WriterOptions::new(Brand::Mp4);
         opts.metadata = settings.metadata.udta();
+        // the edit list trims the priming and the padding to the sample (durations in the movie
+        // timescale, so the movie counts in samples)
+        let edits = crate::encoders::primed_edits(enc.priming(), frames);
+        if edits.is_some() {
+            opts.movie_timescale = a.sr;
+        }
         let mut mux = Mp4Writer::new(Out::create(settings)?, opts).map_err(|e| ExportError::Io(e.to_string()))?;
         let mut track = TrackConfig::new(entry, a.sr);
         track.media_start = Some(i64::from(enc.priming()));
+        track.edits = edits.unwrap_or_default();
         let track = mux.add_track(track).map_err(|e| ExportError::Io(e.to_string()))?;
         Sink::Mp4 { mux, track, frame: enc.frame_size() }
     };

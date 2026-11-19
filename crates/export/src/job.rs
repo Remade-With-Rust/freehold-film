@@ -431,6 +431,15 @@ impl Exporter {
         let file = Out::create(&self.settings)?;
         let mut opts = WriterOptions::new(self.brand);
         opts.metadata = self.settings.metadata.udta();
+        // an AAC track's edit list trims its priming and padding to the sample: its durations are
+        // in the movie timescale, so the movie counts in samples
+        let audio_edits = match (&self.audio, &self.aenc) {
+            (Some(a), Some(enc)) => crate::encoders::primed_edits(enc.priming(), a.range_samples()).map(|e| (a.sr, e)),
+            _ => None,
+        };
+        if let Some((sr, _)) = &audio_edits {
+            opts.movie_timescale = *sr;
+        }
         let mut mux = Mp4Writer::new(file, opts).map_err(|e| ExportError::Io(e.to_string()))?;
         let mut vcfg = TrackConfig::new(self.venc.sample_entry(), self.venc.timescale());
         vcfg.media_start = self.venc.media_start();
@@ -440,6 +449,9 @@ impl Exporter {
             (Some(a), Some(enc)) => {
                 let mut c = TrackConfig::new(enc.sample_entry(), a.sr);
                 c.media_start = Some(enc.priming() as i64);
+                if let Some((_, edits)) = audio_edits {
+                    c.edits = edits;
+                }
                 Some(mux.add_track(c).map_err(|e| ExportError::Io(e.to_string()))?)
             }
             (Some(a), None) => {

@@ -39,6 +39,8 @@ pub(crate) struct AudioOut {
     pub out: i64,
     /// End of the range (samples); input past it is silence.
     end: i64,
+    /// Samples per channel the range holds: exactly what [`AudioOut::pull`] hands out in all.
+    len: u64,
     pub loudness: Option<LoudnessReport>,
 }
 
@@ -61,7 +63,7 @@ impl AudioOut {
             l
         });
         let latency = limiter.as_ref().map(|l| l.latency() as i64).unwrap_or(0);
-        Ok(AudioOut { project, seq, sr, channels: r.channels as usize, gain: 1.0, limiter, latency, next_in: start, out: start, end, loudness: None })
+        Ok(AudioOut { project, seq, sr, channels: r.channels as usize, gain: 1.0, limiter, latency, next_in: start, out: start, end, len: u64::try_from(end - start).unwrap_or(0), loudness: None })
     }
 
     /// The loudness pass: measure the integrated loudness of the whole range and set the gain
@@ -195,6 +197,11 @@ impl AudioOut {
         }
         self.out = until;
         Some(buf)
+    }
+
+    /// Samples per channel in the whole range, however much has been handed out.
+    pub fn range_samples(&self) -> u64 {
+        self.len
     }
 
     /// Output samples still to come (per channel).

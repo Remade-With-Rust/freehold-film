@@ -1064,7 +1064,6 @@ version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=b72cb4d68ca09cf067f144afc1f13abe1e82e1ed#b72cb4d68ca09cf067f144afc1f13abe1e82e1ed"
 dependencies = [
  "craft-media",
- "rayon",
  "thiserror 2.0.21",
 ]
 
@@ -2160,6 +2159,7 @@ dependencies = [
  "filmcraft-time",
  "image",
  "rayon",
+ "rusty_aac",
  "rusty_flac",
  "serde",
  "serde_json",
@@ -5907,9 +5907,9 @@ checksum = "8acfb69e58b5082d511451aae511dd1b1d0fe693e54ddb29535b480ac48bf8b9"
 
 [[package]]
 name = "rusty_aac"
-version = "2.0.1"
+version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "93388483e43ffd3bb3c347794a849edb204438258d8642b8449992a56433798a"
+checksum = "53405048a9140d4c7b7a5335a016bcc90e1594e5356fbd79e4d1f87d6e36dcd5"
 
 [[package]]
 name = "rusty_alloc"

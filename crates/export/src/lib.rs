@@ -165,6 +165,9 @@ mod settings_tests;
 mod surround_tests;
 
 #[cfg(test)]
+mod aac_tests;
+
+#[cfg(test)]
 mod mxf_tests;
 
 #[cfg(test)]

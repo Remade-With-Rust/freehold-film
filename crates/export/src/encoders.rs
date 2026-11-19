@@ -36,28 +36,44 @@ pub(crate) fn mjpeg_factory(format: Format, w: u32, h: u32, rate: FrameRate, s: 
     (format == Format::Mjpeg).then(|| Ok(Box::new(MjpegEncoder { w: w as u16, h: h as u16, quality: s.quality.clamp(1, 100), rate }) as Box<dyn VideoEncoder>))
 }
 
-/// AAC-LC (our encoder), 320 kbps stereo by default.
+/// AAC-LC (rusty_aac, Remade With Rust), 320 kbps stereo by default. Streaming: each push encodes
+/// the frames whose window decisions are final (two frames behind the input), so access units come
+/// out as the export goes and memory stays at a few frames however long the range is.
 struct AacEncoder {
-    enc: craft_audio::aac::Encoder,
+    enc: rusty_aac::AacEncoder,
+    asc: Vec<u8>,
     rate: u32,
     channels: u32,
 }
 
+impl AacEncoder {
+    /// Every access unit encoded so far.
+    fn drain(&mut self) -> Result<Vec<Vec<u8>>> {
+        let mut out = Vec::new();
+        loop {
+            match self.enc.next_packet() {
+                Ok(p) => out.push(p.data),
+                Err(rusty_aac::Error::Again | rusty_aac::Error::Eof) => return Ok(out),
+                Err(e) => return Err(ExportError::Encode(format!("AAC: {e}"))),
+            }
+        }
+    }
+}
+
 impl AudioEncoder for AacEncoder {
     fn sample_entry(&self) -> SampleEntry {
-        SampleEntry::aac(self.enc.audio_specific_config(), self.channels, self.rate)
+        SampleEntry::aac(self.asc.clone(), self.channels, self.rate)
     }
     fn encode(&mut self, planar: &[Vec<f32>]) -> Result<Vec<Vec<u8>>> {
-        let refs: Vec<&[f32]> = if planar.len() == 6 {
-            // ours: L, R, C, LFE, Ls, Rs → AAC channel configuration 6: C, L, R, Ls, Rs, LFE
-            [2usize, 0, 1, 4, 5, 3].iter().map(|&c| planar[c].as_slice()).collect()
-        } else {
-            planar.iter().map(Vec::as_slice).collect()
-        };
-        Ok(self.enc.encode(&refs))
+        // ours: L, R, C, LFE, Ls, Rs, which is the order rusty_aac takes 5.1 in (it writes the
+        // channel configuration 6 elements C, L/R, Ls/Rs, LFE itself)
+        let refs: Vec<&[f32]> = planar.iter().map(Vec::as_slice).collect();
+        self.enc.push_pcm_planar(&refs, self.rate).map_err(|e| ExportError::Encode(format!("AAC: {e}")))?;
+        self.drain()
     }
     fn flush(&mut self) -> Result<Vec<Vec<u8>>> {
-        Ok(self.enc.flush())
+        self.enc.finish();
+        self.drain()
     }
     fn priming(&self) -> u32 {
         self.enc.priming_samples()
@@ -116,11 +132,27 @@ pub(crate) fn aac_factory(_format: Format, sample_rate: u32, channels: u32, s: &
     // 264.6 kbps for stereo at 22.05 kHz; a higher setting is capped instead of refused
     let max = (6 * sample_rate as u64 * channels.max(1) as u64).min(u32::MAX as u64) as u32;
     let bps = (s.audio.bitrate_kbps.clamp(32, 512) * 1000).min(max);
-    Some(
-        craft_audio::aac::Encoder::new(craft_audio::aac::EncoderConfig::cbr(sample_rate, channels as usize, bps))
-            .map(|enc| Box::new(AacEncoder { enc, rate: sample_rate, channels }) as Box<dyn AudioEncoder>)
-            .map_err(|e| ExportError::Encode(e.to_string())),
-    )
+    // rusty_aac learns the rate and channel count from the first push; check them here, so a bad
+    // setting fails before a file is made
+    if rusty_aac::sf_index_for_rate(sample_rate).is_none() {
+        return Some(Err(ExportError::Encode(format!("AAC: unsupported sample rate {sample_rate} Hz"))));
+    }
+    if !matches!(channels, 1..=6) {
+        return Some(Err(ExportError::Encode(format!("AAC: {channels} channels are not supported (1 to 6)"))));
+    }
+    let mut enc = rusty_aac::AacEncoder::new(rusty_aac::AacEncoderConfig { bitrate_bps: bps, ..Default::default() });
+    enc.set_streaming(true);
+    let asc = rusty_aac::audio_specific_config_bytes(sample_rate, channels as u16);
+    Some(Ok(Box::new(AacEncoder { enc, asc, rate: sample_rate, channels }) as Box<dyn AudioEncoder>))
+}
+
+/// The edit list of an audio track whose encoder adds priming (AAC): the presentation starts after
+/// the priming and lasts exactly the range's `frames`, so the encoder's padding after the last
+/// sample is trimmed too. Durations are in the movie timescale, which the caller sets to the sample
+/// rate, so both ends are exact to the sample. `None` for an encoder without priming (FLAC) or an
+/// empty range, which keep the plain one-edit list from `media_start`.
+pub(crate) fn primed_edits(priming: u32, frames: u64) -> Option<Vec<filmcraft_isobmff::Edit>> {
+    (priming > 0 && frames > 0).then(|| vec![filmcraft_isobmff::Edit { segment_duration: frames, media_time: i64::from(priming), media_rate: 0x1_0000 }])
 }
 
 /// ProRes 422 encoder (HQ unless the settings pick another flavour): sRGB/709 RGBA8 → 10-bit limited-range BT.709 4:2:2.
