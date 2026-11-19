@@ -51,9 +51,6 @@ rff-format-ogg = { workspace = true }
 
 [dev-dependencies]
 filmcraft-testkit = { workspace = true }
-# craft-audio's AAC encoder writes AAC test streams, independently of the house codecs (FilmCraft
-# encodes AAC with rusty_aac).
-craft-audio = { workspace = true, features = ["aac-encode"] }
 # image's own JPEG encoder writes Motion JPEG test fixtures, independently of the house codecs.
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 serde_json = { workspace = true }

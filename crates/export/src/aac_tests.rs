@@ -1,8 +1,8 @@
 //! AAC export on rusty_aac's streaming encoder: access units come out while the export runs; the
 //! MP4 edit list trims the encoder's priming and padding, so the presentation is exactly the
 //! range's samples; decoded by rusty_aac (FilmCraft's own decoder) and by craft-audio's decoder (an
-//! independent one), the audio matches a WAV export of the same range with no lag; 5.1 keeps each
-//! channel in its place.
+//! independent one), the audio matches a WAV export of the same range with no lag; 5.1 (still on
+//! craft-audio's encoder) keeps each channel in its place and at its level.
 
 use std::sync::Arc;
 
@@ -280,14 +280,23 @@ fn a_movies_aac_track_trims_priming_and_padding_and_keeps_the_picture_timing() {
 #[test]
 fn aac_51_keeps_every_channel_in_its_place() {
     let (p, seq, m) = project(6);
-    let m4a = out_path("s51.m4a");
-    let mut s = settings(Format::Aac, &m4a, 6, TICKS_PER_SECOND);
-    s.audio.bitrate_kbps = 512;
-    export(&p, seq, &s, &m, &Progress::default()).unwrap();
+    let (wav, m4a) = (out_path("s51.wav"), out_path("s51.m4a"));
+    export(&p, seq, &settings(Format::Wav, &wav, 6, TICKS_PER_SECOND), &m, &Progress::default()).unwrap();
+    export(&p, seq, &settings(Format::Aac, &m4a, 6, TICKS_PER_SECOND), &m, &Progress::default()).unwrap();
     let t = aac_track(&m4a);
     assert_eq!(t.channel_config, 6, "AAC channel configuration 6");
     let shown = trim(&decode_rusty(&t), &t);
     assert_eq!(shown.len(), 6);
+    // each channel at its level (rusty_aac 2.1 moved them by up to 2.4 dB, which is why 5.1 stays on
+    // craft-audio's encoder) and close to the WAV export
+    let reference = read_wav24(&wav);
+    for (c, (x, r)) in shown.iter().zip(&reference).enumerate() {
+        let level = |v: &[f32]| (v.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / v.len() as f64).sqrt();
+        let db = 20.0 * (level(x) / level(r)).log10();
+        assert!(db.abs() < 0.5, "channel {c} is {db:+.2} dB off");
+    }
+    let snr = snr_db(&shown, &reference);
+    assert!(snr > 20.0, "5.1 SNR {snr:.2} dB");
     // each channel's own tone is far louder than any other channel's
     for (c, x) in shown.iter().enumerate() {
         let own = power_at(x, HZ[c]);

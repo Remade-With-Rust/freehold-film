@@ -1064,6 +1064,7 @@ version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=b72cb4d68ca09cf067f144afc1f13abe1e82e1ed#b72cb4d68ca09cf067f144afc1f13abe1e82e1ed"
 dependencies = [
  "craft-media",
+ "rayon",
  "thiserror 2.0.21",
 ]
 
