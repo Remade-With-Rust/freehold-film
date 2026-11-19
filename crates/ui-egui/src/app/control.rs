@@ -36,7 +36,7 @@ impl FilmcraftApp {
                 continue;
             }
             let reply = req.reply.clone();
-            match control::handle(self, ctx, &req) {
+            match filmcraft_engine::freehold_paths::as_agent(|| control::handle(self, ctx, &req)) {
                 control::Outcome::Done(v) => {
                     let _ = reply.send(v);
                 }
@@ -77,7 +77,7 @@ impl FilmcraftApp {
             // waits for the next accepted pass rather than reading the layout drawn before it.
             let changes_layout = matches!(req.method.as_str(), "ui.set" | "ui.panel.show" | "ui.panel.close" | "ui.resize");
             let reply = req.reply.clone();
-            match control::handle(self, ctx, &req) {
+            match filmcraft_engine::freehold_paths::as_agent(|| control::handle(self, ctx, &req)) {
                 control::Outcome::Done(v) => {
                     let _ = reply.send(v);
                 }

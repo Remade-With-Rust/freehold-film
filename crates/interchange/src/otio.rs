@@ -81,7 +81,7 @@ fn schema_name(v: &Value) -> &str {
 }
 
 fn fc(v: &Value) -> Option<&Value> {
-    v.get("metadata").and_then(|m| m.get("filmcraft"))
+    v.get("metadata").and_then(|m| m.get("freehold-film").or_else(|| crate::otio::old_meta(m)))
 }
 
 fn name_of(v: &Value) -> String {
@@ -149,7 +149,7 @@ pub(crate) fn export(p: &Project, seq_id: ItemId, opts: &ExportOptions, report: 
         "OTIO_SCHEMA": "Timeline.1",
         "name": name,
         "global_start_time": rt(rate.tick_of(seq.start_timecode), rate),
-        "metadata": {"filmcraft": x.seq_meta(seq_id)},
+        "metadata": {"freehold-film": x.seq_meta(seq_id)},
         "tracks": stack,
     });
     serde_json::to_string_pretty(&tl).map_err(|e| Error::Other(e.to_string()))
@@ -190,7 +190,7 @@ impl Exp<'_, '_> {
             "effects": [],
             "markers": markers,
             "enabled": true,
-            "metadata": if range.is_some() { json!({"filmcraft": self.seq_meta(id)}) } else { json!({}) },
+            "metadata": if range.is_some() { json!({"freehold-film": self.seq_meta(id)}) } else { json!({}) },
         })
     }
 
@@ -220,7 +220,7 @@ impl Exp<'_, '_> {
             "effects": [],
             "markers": [],
             "enabled": t.enabled,
-            "metadata": {"filmcraft": {
+            "metadata": {"freehold-film": {
                 "locked": t.locked, "sync_lock": t.sync_lock, "muted": t.muted, "solo": t.solo,
                 "channels": t.channels, "volume_db": t.volume_db, "pan": t.pan, "effects": t.effects,
             }},
@@ -235,7 +235,7 @@ impl Exp<'_, '_> {
             "transition_type": if dissolve { "SMPTE_Dissolve" } else { "Custom_Transition" },
             "in_offset": rt(cut - x.start, rate),
             "out_offset": rt(x.end() - cut, rate),
-            "metadata": {"filmcraft": {"effect": x.effect, "align": x.align, "reverse": x.reverse}},
+            "metadata": {"freehold-film": {"effect": x.effect, "align": x.align, "reverse": x.reverse}},
         })
     }
 
@@ -245,15 +245,15 @@ impl Exp<'_, '_> {
             return json!({"OTIO_SCHEMA": "MissingReference.1", "name": name, "available_range": null, "metadata": {}});
         };
         let avail = tr(m.info.start_timecode.map(|f| m.frame_rate().tick_of(f)).unwrap_or(Tick::ZERO), m.info.duration, rate);
-        let meta = json!({"filmcraft": {"item": item.0, "label": self.p.item(item).map(|i| i.label), "custom_label_color": self.p.item(item).and_then(|i| i.custom_label_color), "info": m.info, "offline": m.offline}});
+        let meta = json!({"freehold-film": {"item": item.0, "label": self.p.item(item).map(|i| i.label), "custom_label_color": self.p.item(item).and_then(|i| i.custom_label_color), "info": m.info, "offline": m.offline}});
         match &m.media {
             MediaRef::Generator(g) => json!({
                 "OTIO_SCHEMA": "GeneratorReference.1",
                 "name": name,
-                "generator_kind": match g { Generator::ColorMatte { .. } => "SolidColor", Generator::BlackVideo => "black", Generator::BarsAndTone => "SMPTEBars", _ => "FilmCraftGenerator" },
+                "generator_kind": match g { Generator::ColorMatte { .. } => "SolidColor", Generator::BlackVideo => "black", Generator::BarsAndTone => "SMPTEBars", _ => "Freehold FilmGenerator" },
                 "parameters": match g { Generator::ColorMatte { color } => json!({"color": color}), _ => json!({}) },
                 "available_range": avail,
-                "metadata": {"filmcraft": {"item": item.0, "generator": g, "info": m.info, "label": self.p.item(item).map(|i| i.label), "custom_label_color": self.p.item(item).and_then(|i| i.custom_label_color)}},
+                "metadata": {"freehold-film": {"item": item.0, "generator": g, "info": m.info, "label": self.p.item(item).map(|i| i.label), "custom_label_color": self.p.item(item).and_then(|i| i.custom_label_color)}},
             }),
             MediaRef::File { path } => {
                 let url = match &self.opts.relative_to {
@@ -273,13 +273,13 @@ impl Exp<'_, '_> {
         let mut effects = Vec::new();
         if let Some(h) = it.frame_hold {
             effects.push(
-                json!({"OTIO_SCHEMA": "FreezeFrame.1", "name": "", "effect_name": "FreezeFrame", "time_scalar": 0.0, "metadata": {"filmcraft": {"hold": h}}}),
+                json!({"OTIO_SCHEMA": "FreezeFrame.1", "name": "", "effect_name": "FreezeFrame", "time_scalar": 0.0, "metadata": {"freehold-film": {"hold": h}}}),
             );
         } else if it.speed != 1.0 || it.reverse {
             let s = if it.reverse { -it.speed } else { it.speed };
             effects.push(json!({"OTIO_SCHEMA": "LinearTimeWarp.1", "name": "", "effect_name": "LinearTimeWarp", "time_scalar": s, "metadata": {}}));
         }
-        let meta = json!({"filmcraft": {
+        let meta = json!({"freehold-film": {
             "label": it.label, "custom_label_color": it.custom_label_color, "link": it.link, "group": it.group, "effects": it.effects,
             "gain_db": it.gain_db, "scale_to_frame": it.scale_to_frame, "source_in_ticks": it.source_in.0,
             "duration_ticks": it.duration.0,
@@ -307,9 +307,9 @@ impl Exp<'_, '_> {
             self.stack.pop();
             s["effects"] = json!(effects);
             s["enabled"] = json!(it.enabled);
-            s["metadata"]["filmcraft"]["clip"] = meta["filmcraft"].clone();
+            s["metadata"]["freehold-film"]["clip"] = meta["freehold-film"].clone();
             // Nested sequence markers stay on the Stack; clip instance markers live on the clip metadata.
-            s["metadata"]["filmcraft"]["clip"]["markers"] = json!(markers);
+            s["metadata"]["freehold-film"]["clip"]["markers"] = json!(markers);
             return s;
         }
         let _ = generator_of(self.p, base);
@@ -346,7 +346,7 @@ fn marker_json(m: &Marker, rate: FrameRate) -> Value {
         "comment": m.comment,
         "color": color_name(m.color),
         "marked_range": tr(m.start, m.duration, rate),
-        "metadata": {"filmcraft": {"kind": m.kind, "url": m.url, "label": m.color, "custom_color": m.custom_color, "author": m.author, "start_ticks": m.start.0, "duration_ticks": m.duration.0}},
+        "metadata": {"freehold-film": {"kind": m.kind, "url": m.url, "label": m.color, "custom_color": m.custom_color, "author": m.author, "start_ticks": m.start.0, "duration_ticks": m.duration.0}},
     })
 }
 
@@ -968,4 +968,12 @@ mod tests {
         let (_, report) = crate::export(&imported.project, imported.sequences[0], crate::Format::Otio, &ExportOptions::default()).expect("export succeeds");
         assert!(!report.mentions("inside nested sequences"), "{report}");
     }
+}
+
+
+/// FilmCraft's own metadata dictionary under the name FilmCraft wrote, still read (Freehold writes
+/// `freehold-film`). `FH_PROOF_OFF=filmcraft` turns this read off in a debug build (the read-old
+/// proof, `filmcraft_project::freehold`).
+pub(crate) fn old_meta(m: &serde_json::Value) -> Option<&serde_json::Value> {
+    m.get("filmcraft").filter(|_| filmcraft_project::freehold::reads_old("filmcraft"))
 }

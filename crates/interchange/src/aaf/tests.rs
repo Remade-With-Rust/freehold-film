@@ -538,3 +538,47 @@ fn audio_tracks_keep_their_names() {
         assert_eq!(names(&p, &AafOptions::default()), [name]);
     }
 }
+
+/// Freehold reads the tags FilmCraft wrote ("FilmCraft Effect", "FilmCraft Frame Size", "FilmCraft
+/// Audio Sample Rate") as its own; `FH_PROOF_OFF=<tag>` turns each read off in a debug build (the
+/// read-old proof). Written by brandkit.
+#[test]
+fn freehold_reads_the_tags_filmcraft_wrote() {
+    fn rename(o: &mut Obj, from: &[u8], to: &[u8]) -> usize {
+        let mut n = 0;
+        for (k, v) in o.props.iter_mut() {
+            match v {
+                Value::Data(d) if *k == pid::TAG_NAME && d.as_slice() == from => {
+                    *d = to.to_vec();
+                    n += 1;
+                }
+                Value::Strong(c) => n += rename(c, from, to),
+                Value::StrongVec(cs) | Value::StrongSet(cs, _) => n += cs.iter_mut().map(|c| rename(c, from, to)).sum::<usize>(),
+                _ => {}
+            }
+        }
+        n
+    }
+    let (mut p, s) = project();
+    let q = p.sequence_mut(s).unwrap();
+    (q.settings.width, q.settings.height, q.settings.sample_rate) = (1000, 500, 44_100);
+    for (kind, eff) in [(TrackKind::Video, "film_dissolve"), (TrackKind::Audio, "exponential_fade")] {
+        q.tracks_mut(kind)[0].transitions[0].effect = find_effect(eff).unwrap().instance();
+    }
+    let (bytes, _) = export(&p, s, &AafOptions::default()).unwrap();
+    let mut root = store::read(&bytes).unwrap();
+    for name in ["Effect", "Frame Size", "Audio Sample Rate"] {
+        let n = rename(&mut root, &store::utf16z(&format!("Freehold Film {name}")), &store::utf16z(&format!("{}Craft {name}", "Film")));
+        assert!(n > 0, "{name}");
+    }
+    let old_file = store::write(&root, filmcraft_cfb::Version::V4).unwrap();
+    let (got, _, _) = import(&old_file, &ImportOptions::default()).unwrap();
+    let (want, _, _) = import(&bytes, &ImportOptions::default()).unwrap();
+    let seq = |imp: &Imported| {
+        let q = imp.project.sequence(imp.sequences[0]).unwrap();
+        let effects = q.video_tracks[0].transitions.iter().chain(&q.audio_tracks[0].transitions).map(|t| t.effect.effect.clone()).collect::<Vec<_>>();
+        (q.settings.width, q.settings.height, q.settings.sample_rate, effects)
+    };
+    assert_eq!(seq(&want), (1000, 500, 44_100, vec!["film_dissolve".to_string(), "exponential_fade".to_string()]));
+    assert_eq!(seq(&got), seq(&want), "a file written under the old names reads the same");
+}

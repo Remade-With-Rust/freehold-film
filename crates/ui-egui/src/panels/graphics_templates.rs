@@ -3,7 +3,7 @@
 //! Template and Replace Fonts in Projects dialogs (M10.7).
 //!
 //! The library lists the built-in templates (original FilmCraft designs) and the user's
-//! `.fcgt` templates with thumbnails rendered by the engine, a search field and a category
+//! `.free-film-template` templates with thumbnails rendered by the engine, a search field and a category
 //! filter. Click selects, double-click (or Apply) places the template at the playhead, dragging a
 //! card onto the timeline places it there. Everything runs engine commands
 //! (`graphics.template.*`, `graphics.setRoll`, `graphics.setResponsiveTime`, `graphics.pin`,
@@ -191,7 +191,7 @@ fn browse(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         });
         let r = crate::widgets::accessible_name(r.response, "Category");
         elems.push(("gfxTemplates.category".into(), r.rect, "Category".into()));
-        let r = ui.button(tl!("Install…")).on_hover_text(tl!("Install Motion Graphics Template (.fcgt)"));
+        let r = ui.button(tl!("Install…")).on_hover_text(tl!("Install Motion Graphics Template (.free-film-template)"));
         elems.push(("gfxTemplates.install".into(), r.rect, "Install".into()));
         install = r.clicked();
     });
@@ -599,7 +599,7 @@ pub fn route(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, params: &Val
     match id {
         "graphics.template.install" if params.get("path").is_none() => {
             let (id, ctx) = (id.to_string(), ctx.clone());
-            Some(app.pick(FileDialog::open_file(tl!("FilmCraft Graphics Template"), &["fcgt"]), move |app, paths| {
+            Some(app.pick(FileDialog::open_file(tl!("Freehold Film Graphics Template"), &filmcraft_project::freehold::template_open_extensions()), move |app, paths| {
                 let Some(path) = paths.into_iter().next() else { return Ok(Value::Null) };
                 let r = app.session.execute(&id, json!({"path": path})).map_err(|e| e.to_string());
                 // The Browse panel's Install… button calls this directly and drops the result
@@ -689,7 +689,7 @@ fn export_dialog(app: &mut FilmcraftApp, ctx: &egui::Context) {
                     });
                 }
             });
-            ui.label(egui::RichText::new(tl!("Saved as a FilmCraft graphics template (.fcgt) in your templates folder.")).weak().size(11.0));
+            ui.label(egui::RichText::new(tl!("Saved as a Freehold Film graphics template (.free-film-template) in your templates folder.")).weak().size(11.0));
             if !d.error.is_empty() {
                 ui.colored_label(Color32::from_rgb(0xff, 0x80, 0x80), &d.error);
             }
