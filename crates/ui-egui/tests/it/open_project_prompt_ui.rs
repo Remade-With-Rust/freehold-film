@@ -117,14 +117,14 @@ impl Driver {
     }
 }
 
-/// A folder for one test holding the demo project saved as `current.fcproj` and `other.fcproj`.
-/// The session is left on `current.fcproj` with nothing unsaved.
+/// A folder for one test holding the demo project saved as `current.free-film` and `other.free-film`.
+/// The session is left on `current.free-film` with nothing unsaved.
 fn projects(d: &mut Driver, test: &str) -> (PathBuf, String, String) {
     let dir = std::env::temp_dir().join(format!("fc-open-project-prompt-{}-{test}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let current = dir.join("current.fcproj").to_string_lossy().into_owned();
-    let other = dir.join("other.fcproj").to_string_lossy().into_owned();
+    let current = dir.join("current.free-film").to_string_lossy().into_owned();
+    let other = dir.join("other.free-film").to_string_lossy().into_owned();
     d.exec("file.saveAs", json!({"path": other}));
     d.exec("file.saveAs", json!({"path": current}));
     assert!(!d.app().session.is_dirty());
@@ -153,7 +153,7 @@ fn open_project_failed_save_keeps_the_prompt_and_chosen_project() {
     let (dir, _, other) = projects(&mut d, "failedSave");
     let folder = dir.join("current-folder");
     std::fs::create_dir(&folder).unwrap();
-    let current = folder.join("current.fcproj").to_string_lossy().into_owned();
+    let current = folder.join("current.free-film").to_string_lossy().into_owned();
     d.exec("file.saveAs", json!({"path": current}));
     let clip = d.edit();
     std::fs::remove_dir_all(&folder).unwrap();
@@ -177,7 +177,7 @@ fn close_project_and_quit_failed_save_keep_the_prompt() {
         let (dir, _, _) = projects(&mut d, prompt);
         let folder = dir.join("current-folder");
         std::fs::create_dir(&folder).unwrap();
-        let current = folder.join("current.fcproj").to_string_lossy().into_owned();
+        let current = folder.join("current.free-film").to_string_lossy().into_owned();
         d.exec("file.saveAs", json!({"path": current}));
         let clip = d.edit();
         std::fs::remove_dir_all(&folder).unwrap();
@@ -237,7 +237,7 @@ fn home_recent_save_on_a_never_saved_project_switches_to_edit_once_it_opens() {
     let (dir, _, other) = projects(&mut d, "homeNeverSaved");
     d.app().session.path = None;
     d.edit();
-    let saved = dir.join("saved.fcproj").to_string_lossy().into_owned();
+    let saved = dir.join("saved.free-film").to_string_lossy().into_owned();
     d.app().hooks.pick_save = Some(Box::new(move |_| Some(saved.clone())));
     d.click("header.home");
     let i = d.recent(&other);
@@ -279,7 +279,7 @@ fn open_project_save_waits_for_a_save_dialog_answered_later() {
     let (dir, _, other) = projects(&mut d, "saveLater");
     d.app().session.path = None;
     let clip = d.edit();
-    let saved = dir.join("saved.fcproj").to_string_lossy().into_owned();
+    let saved = dir.join("saved.free-film").to_string_lossy().into_owned();
     // a host that shows file dialogs without blocking (the desktop app on Linux), answered by hand
     let asked: Arc<Mutex<Vec<(FileDialog, Sender<Vec<String>>)>>> = Arc::default();
     let a = asked.clone();
@@ -305,7 +305,7 @@ fn open_project_save_waits_for_a_save_dialog_answered_later() {
     let blocker = dir.join("not-a-folder");
     std::fs::write(&blocker, b"").unwrap();
     d.click("openProject.save");
-    answer(&mut d, vec![blocker.join("saved.fcproj").to_string_lossy().into_owned()]);
+    answer(&mut d, vec![blocker.join("saved.free-film").to_string_lossy().into_owned()]);
     assert!(d.has("openProject.save"));
     assert!(!d.app().ui.status.is_empty());
     assert_eq!(d.path(), None);
@@ -321,7 +321,7 @@ fn open_project_save_waits_for_a_save_dialog_answered_later() {
     d.exec("file.open", json!({"path": saved}));
     assert_eq!(d.label(clip), Label::Yellow, "the change was saved");
     // a new project changed while the Save dialog is open: the late answer saves and opens nothing
-    let late = dir.join("late.fcproj").to_string_lossy().into_owned();
+    let late = dir.join("late.free-film").to_string_lossy().into_owned();
     d.app().session.path = None;
     d.exec("file.newBin", json!({"name": "Late"}));
     assert!(d.app().session.is_dirty());

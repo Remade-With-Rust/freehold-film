@@ -357,6 +357,9 @@ fn apply(s: &mut Session, plans: Vec<Plan>, align_timecode: bool, label: &str) -
     })?;
     for p in &plans {
         s.media.allow(&p.cand.path);
+        if let Some(doc) = s.path.as_deref() {
+            crate::freehold_paths::remember_path(doc, &p.cand.path);
+        }
     }
     for (item, path, src) in sources {
         s.media.insert_file(item, &path, src);
@@ -373,6 +376,9 @@ fn apply(s: &mut Session, plans: Vec<Plan>, align_timecode: bool, label: &str) -
 fn others(s: &Session, skip: ItemId, old: &str, new: &str, o: &MatchOptions) -> Vec<Plan> {
     let remap = derive_remap(old, new);
     let new_dir = Path::new(new).parent().map(Path::to_path_buf);
+    // Freehold: a project stores names, so a folder remap may have nothing to work from; the chosen
+    // file's folder tree is searched for the others too
+    let index = new_dir.as_deref().map(|d| index_folder(d, 20_000)).unwrap_or_default();
     let mut out = Vec::new();
     for m in scan(&s.project, &s.media, &*s.services) {
         let id = ItemId(m.item);
@@ -387,6 +393,9 @@ fn others(s: &Session, skip: ItemId, old: &str, new: &str, o: &MatchOptions) -> 
         }
         if let Some(d) = &new_dir {
             tries.push(d.join(&m.file_name).to_string_lossy().into_owned());
+        }
+        for found in index.get(&m.file_name.to_ascii_lowercase()).into_iter().flatten() {
+            tries.push(found.to_string_lossy().into_owned());
         }
         for p in tries {
             if s.services.file_size(&p).is_err() {
@@ -675,7 +684,7 @@ pub fn commands() -> Vec<CommandSpec> {
             enabled: always,
             run: |s, _| {
                 let list = refresh(s);
-                s.offline.prompt = !list.is_empty();
+                s.offline.prompt = !list.is_empty() && !crate::freehold_paths::agent_channel();
                 Ok(json!({"missing": list}))
             },
             journal: false,
@@ -795,14 +804,14 @@ fn offline_all(s: &mut Session, _: &Value) -> Result<Value> {
 pub fn on_open(s: &mut Session) -> usize {
     let list = refresh(s);
     let refused: Vec<String> =
-        list.iter().filter(|m| m.status == "missing").filter_map(|m| s.media.follow(&m.path).err().map(|why| format!("{} ({why})", m.path))).collect();
+        list.iter().filter(|m| m.status == "missing" && !crate::freehold_paths::is_refused(&m.path)).filter_map(|m| s.media.follow(&m.path).err().map(|why| format!("{} ({why})", m.path))).collect();
     if !refused.is_empty() {
         log::warn!("media paths stored in the project not opened: {}", refused.join(", "));
         s.toast(format!("Not opening {} media file(s) the project names on another computer or device; File > Link Media… reconnects them", refused.len()));
     }
     // Items made offline on purpose (Make Offline / Offline All) don't ask again.
     let missing = list.iter().filter(|m| m.status == "missing").count();
-    s.offline.prompt = missing > 0;
+    s.offline.prompt = missing > 0 && !crate::freehold_paths::agent_channel();
     if missing > 0 {
         s.toast(format!("{missing} media file(s) are missing; File > Link Media… reconnects them"));
     }
