@@ -1064,7 +1064,6 @@ version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=b72cb4d68ca09cf067f144afc1f13abe1e82e1ed#b72cb4d68ca09cf067f144afc1f13abe1e82e1ed"
 dependencies = [
  "craft-media",
- "rayon",
  "thiserror 2.0.21",
 ]
 
@@ -5908,9 +5907,9 @@ checksum = "8acfb69e58b5082d511451aae511dd1b1d0fe693e54ddb29535b480ac48bf8b9"
 
 [[package]]
 name = "rusty_aac"
-version = "2.1.1"
+version = "2.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6725ddb2fe3b50fc1298fb9caf20c5f2b5215572db5014e9200e4447c1b75437"
+checksum = "14ac298203e6a625fa1cc37e33d6f245824bda8f1ef4541ffb6b9b2646c9309b"
 
 [[package]]
 name = "rusty_alloc"

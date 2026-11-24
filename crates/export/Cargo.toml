@@ -10,7 +10,6 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-craft-audio = { workspace = true }
 filmcraft-time = { workspace = true }
 filmcraft-frame = { workspace = true }
 filmcraft-color = { workspace = true }
@@ -37,8 +36,8 @@ web-time = "1"
 # TIFF and BMP.
 image = { version = "0.25", default-features = false, features = ["tiff", "bmp"] }
 filmcraft-picture = { workspace = true }
-# FLAC encode (.flac export, FLAC in MP4/MOV) and mono/stereo AAC encode (MPEG-4 movies, .m4a, .aac)
-# with the Remade With Rust encoders; craft-audio keeps the 5.1 AAC encoder.
+# FLAC encode (.flac export, FLAC in MP4/MOV) and AAC encode (MPEG-4 movies, .m4a, .aac) with the
+# Remade With Rust encoders.
 rusty_flac = { workspace = true }
 rusty_aac = { workspace = true }
 

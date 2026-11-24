@@ -36,38 +36,11 @@ pub(crate) fn mjpeg_factory(format: Format, w: u32, h: u32, rate: FrameRate, s: 
     (format == Format::Mjpeg).then(|| Ok(Box::new(MjpegEncoder { w: w as u16, h: h as u16, quality: s.quality.clamp(1, 100), rate }) as Box<dyn VideoEncoder>))
 }
 
-/// AAC-LC 5.1 (craft-audio's encoder). rusty_aac 2.1.1 fixed a lone centre channel, but with all six
-/// channels carrying tones and noise it still moves their levels by up to +3.6 dB, with a waveform SNR
-/// of 5–16 dB per channel at 320 kbps (craft-audio: within 0.03 dB, 26–28 dB), so surround stays here
-/// until that is fixed upstream (remade_ffmpeg_rs#129), as surround Opus does.
-struct SurroundAacEncoder {
-    enc: craft_audio::aac::Encoder,
-    rate: u32,
-}
-
-impl AudioEncoder for SurroundAacEncoder {
-    fn sample_entry(&self) -> SampleEntry {
-        SampleEntry::aac(self.enc.audio_specific_config(), 6, self.rate)
-    }
-    fn encode(&mut self, planar: &[Vec<f32>]) -> Result<Vec<Vec<u8>>> {
-        // ours: L, R, C, LFE, Ls, Rs → AAC channel configuration 6: C, L, R, Ls, Rs, LFE
-        let refs: Vec<&[f32]> = [2usize, 0, 1, 4, 5, 3].iter().filter_map(|&c| planar.get(c).map(Vec::as_slice)).collect();
-        Ok(self.enc.encode(&refs))
-    }
-    fn flush(&mut self) -> Result<Vec<Vec<u8>>> {
-        Ok(self.enc.flush())
-    }
-    fn priming(&self) -> u32 {
-        self.enc.priming_samples()
-    }
-    fn frame_size(&self) -> u32 {
-        1024
-    }
-}
-
-/// AAC-LC mono and stereo (rusty_aac, Remade With Rust), 320 kbps stereo by default. Streaming: each
-/// push encodes the frames whose window decisions are final (two frames behind the input), so access
-/// units come out as the export goes and memory stays at a few frames however long the range is.
+/// AAC-LC, mono to 5.1 (rusty_aac, Remade With Rust), 320 kbps by default. 5.1 moved here from craft-audio's
+/// encoder with rusty_aac 2.1.5, which keeps every 5.1 channel's level within 0.25 dB with all six channels
+/// busy (remade_ffmpeg_rs#129; 2.1.1 moved them by up to +3.6 dB). Streaming: each push encodes the
+/// frames whose window decisions are final (two frames behind the input), so access units come out as
+/// the export goes and memory stays at a few frames however long the range is.
 struct AacEncoder {
     enc: rusty_aac::AacEncoder,
     asc: Vec<u8>,
@@ -168,13 +141,6 @@ pub(crate) fn aac_factory(_format: Format, sample_rate: u32, channels: u32, s: &
     }
     if !matches!(channels, 1..=6) {
         return Some(Err(ExportError::Encode(format!("AAC: {channels} channels are not supported (1 to 6)"))));
-    }
-    if channels == 6 {
-        return Some(
-            craft_audio::aac::Encoder::new(craft_audio::aac::EncoderConfig::cbr(sample_rate, 6, bps))
-                .map(|enc| Box::new(SurroundAacEncoder { enc, rate: sample_rate }) as Box<dyn AudioEncoder>)
-                .map_err(|e| ExportError::Encode(e.to_string())),
-        );
     }
     let mut enc = rusty_aac::AacEncoder::new(rusty_aac::AacEncoderConfig { bitrate_bps: bps, ..Default::default() });
     enc.set_streaming(true);
