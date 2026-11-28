@@ -12,6 +12,9 @@
 pub const UPDATE_APP: craft_update::app::App = craft_update::app::App {
     icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.filmcraft.png")),
     accent: Some([0x8b, 0x5c, 0xf6]),
+    id: "freehold-film",
+    name: "Freehold Film",
+    developer: "Freehold",
     ..craft_update::suite::FILMCRAFT
 };
 

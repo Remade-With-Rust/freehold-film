@@ -205,11 +205,11 @@ fn type_tool_selection_styles_characters() {
 }
 
 /// #611: installing a file FilmCraft refuses (a ZIP — EffectCraft's template package renamed
-/// to .fcgt) from the Browse panel must say why on the status bar, not do nothing.
+/// to .free-film-template) from the Browse panel must say why on the status bar, not do nothing.
 #[test]
 fn install_refused_shows_the_reason_on_the_status_bar() {
     let mut d = Driver::demo("install-refused");
-    let file = std::env::temp_dir().join(format!("filmcraft-gfx-ui-zip-{}.fcgt", std::process::id()));
+    let file = std::env::temp_dir().join(format!("filmcraft-gfx-ui-zip-{}.free-film-template", std::process::id()));
     std::fs::write(&file, [0x50u8, 0x4b, 0x03, 0x04]).unwrap();
     let picked = file.to_string_lossy().to_string();
     d.harness.state_mut().hooks.pick_open_file = Some(Box::new(move |_, _| Some(picked.clone())));

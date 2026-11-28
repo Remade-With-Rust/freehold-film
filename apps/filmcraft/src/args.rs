@@ -1,11 +1,11 @@
-//! The desktop app's command line (`filmcraft --help`).
+//! The desktop app's command line (`freehold-film --help`).
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-/// `filmcraft --help`.
+/// `freehold-film --help`.
 pub const USAGE: &str = "\
-Usage: filmcraft [options] [project.fcproj | media files...]
+Usage: freehold-film [options] [project.free-film | media files...]
 
 Options:
   --control <port>   start the localhost JSON-lines control server
@@ -121,9 +121,9 @@ pub fn parse(env_control_port: Option<String>, args: impl IntoIterator<Item = Os
 }
 
 /// Whether a launch file is a FilmCraft project. The extension's case does not matter: Windows file
-/// associations and the Linux MIME glob start the app for `CUT.FCPROJ` too (#850).
+/// associations and the Linux MIME glob start the app for `CUT.FREE-FILM` too (#850).
 pub fn is_project(path: &str) -> bool {
-    Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("fcproj"))
+    filmcraft_project::freehold::is_project_name(path)
 }
 
 /// `path` made absolute against the working directory, so a project or media file named relative
@@ -156,6 +156,8 @@ fn graphics_mode(name: &str) -> Result<crate::graphics::Mode, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use std::path::Path;
 
     fn parse_env(env: Option<&str>, args: &[&str]) -> Result<Cli, String> {
         parse(env.map(str::to_string), args.iter().map(OsString::from))
@@ -239,11 +241,11 @@ mod tests {
                 graphics: None
             }
         );
-        let l = launch(&["--control", "9876", "--empty", "--no-recover", "--data-dir", "/tmp/fc", "cut.fcproj", "a.mp4"]);
+        let l = launch(&["--control", "9876", "--empty", "--no-recover", "--data-dir", "/tmp/fc", "cut.free-film", "a.mp4"]);
         assert_eq!(l.control_port, Some(9876));
         assert_eq!((l.demo, l.startup_flag, l.recover), (false, true, Some(false)));
         assert_eq!(l.data_dir, Some(std::path::PathBuf::from("/tmp/fc")));
-        assert_eq!(l.files, ["cut.fcproj", "a.mp4"]);
+        assert_eq!(l.files, ["cut.free-film", "a.mp4"]);
         assert_eq!((launch(&["--demo"]).demo, launch(&["--demo"]).startup_flag, launch(&["--recover"]).recover), (true, true, Some(true)));
         // `--` ends the options; a lone `-` and macOS' process serial number are not options
         assert_eq!(launch(&["--", "--odd name.mov", "-h"]).files, ["--odd name.mov", "-h"]);
@@ -265,14 +267,14 @@ mod tests {
         assert_eq!(l.files, ["caf\u{fffd}.mov", "caf\u{fffd}.mov"]);
     }
 
-    /// Windows file associations and the Linux MIME glob match `CUT.FCPROJ` too; it used to be
+    /// Windows file associations and the Linux MIME glob match `CUT.FREE-FILM` too; it used to be
     /// imported as a media file instead of opened (#850).
     #[test]
     fn a_project_is_recognised_whatever_the_case_of_its_extension() {
-        for p in ["cut.fcproj", "CUT.FCPROJ", "Cut.FcProj", "/edits/a b.fcproj", r"C:\Edits\CUT.FCPROJ"] {
+        for p in ["cut.free-film", "CUT.FREE-FILM", "Cut.Free-Film", "/edits/a b.free-film", concat!("cut.fc", "proj"), r"C:\Edits\CUT.FREE-FILM"] {
             assert!(is_project(p), "{p}");
         }
-        for p in ["cut.mp4", "fcproj", ".fcproj", "a.fcproj.mov", "a.fcprojx", ""] {
+        for p in ["cut.mp4", "free-film", ".free-film", "a.free-film.mov", "a.free-filmx", ""] {
             assert!(!is_project(p), "{p}");
         }
     }
@@ -284,9 +286,9 @@ mod tests {
         let cwd = std::env::current_dir().unwrap();
         let nested = Path::new("clips").join("a.mp4");
         let already = cwd.join("b.wav").to_string_lossy().into_owned();
-        let files = ["Cut.FCPROJ".to_string(), nested.to_string_lossy().into_owned(), "other.fcproj".to_string(), already.clone()];
+        let files = ["Cut.FREE-FILM".to_string(), nested.to_string_lossy().into_owned(), "other.free-film".to_string(), already.clone()];
         let (project, media) = project_and_media(&files);
-        assert_eq!(project, Some(cwd.join("Cut.FCPROJ").to_string_lossy().into_owned()));
+        assert_eq!(project, Some(cwd.join("Cut.FREE-FILM").to_string_lossy().into_owned()));
         assert_eq!(media, [cwd.join(&nested).to_string_lossy().into_owned(), already]);
         for p in media.iter().chain(&project) {
             assert!(Path::new(p).is_absolute() && !p.starts_with(r"\\?\"), "{p}");

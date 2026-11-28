@@ -43,7 +43,7 @@ rusty_aac = { workspace = true }
 
 [dev-dependencies]
 filmcraft-testkit = { workspace = true }
-# craft-audio's AAC decoder checks the AAC encoder's output in tests (FilmCraft decodes AAC with rusty_aac).
+# craft-audio's AAC decoder checks the AAC encoder's output in tests (Freehold Film decodes AAC with rusty_aac).
 craft-audio = { workspace = true, features = ["aac-decode"] }
 # image's own decoders check what the exporters wrote, independently of the house codecs.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "tiff", "bmp", "webp"] }
