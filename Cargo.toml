@@ -29,12 +29,13 @@ rff-format-ogg = "0.6.3"
 # Remade With Rust picture codecs (pure Rust, MIT OR Apache-2.0), used through crates/picture:
 # rusty_png has image-png 0.17's API, rusty_gif gif 0.14's (its quantizer is its own), rusty_webp
 # image-webp 0.2's. rusty_jpeg is jpeg-decoder + jpeg-encoder in one crate ((MIT OR Apache-2.0) AND
-# IJG); image's zune-jpeg decoder stays only for JPEGs rusty_jpeg refuses. Never turn on their
+# IJG); image's zune-jpeg decoder stays only for JPEGs rusty_jpeg 0.4.7 refused (0.4.14 recovers
+# damaged files itself; crates/picture keeps 0.4.7's routes). Never turn on their
 # `rusty-alloc` features: the programs declare the allocator.
 rusty_png = "0.3.2"
 rusty_gif = { version = "0.1.2", default-features = false, features = ["std", "raii_no_panic", "color_quant"] }
 rusty_webp = "0.1.3"
-rusty_jpeg = "0.4.7"
+rusty_jpeg = "0.4.14"
 # internal
 filmcraft-time = { path = "crates/time" }
 filmcraft-geom = { path = "crates/geom" }

@@ -288,6 +288,82 @@ fn a_jpeg_rusty_jpeg_refuses_falls_back_to_zune_jpeg() {
     assert_eq!(jpeg_reads_with_rusty_jpeg(&rgba(2, 2).to_png().unwrap()), None);
 }
 
+/// Offsets of the first SOS marker and of the first byte of its entropy-coded data.
+fn first_scan(j: &[u8]) -> (usize, usize) {
+    let sos = j.windows(2).position(|w| w == [0xFF, 0xDA]).unwrap();
+    (sos, sos + 2 + usize::from(u16::from_be_bytes([j[sos + 2], j[sos + 3]])))
+}
+
+/// What rusty_jpeg 0.4.14 says about `data` on its own (it recovers damage by default).
+fn rusty_warnings(data: &[u8]) -> Vec<rusty_jpeg::decode::Warning> {
+    let mut dec = rusty_jpeg::decode::Decoder::new(data);
+    dec.decode().expect("rusty_jpeg recovers it");
+    dec.warnings().to_vec()
+}
+
+/// rusty_jpeg 0.4.14 recovers a file cut short and a bad Huffman code itself; FilmCraft still gives
+/// both to zune-jpeg, as rusty_jpeg 0.4.7's refusal did, so they open exactly as `image` showed them.
+#[test]
+fn a_jpeg_rusty_jpeg_0_4_14_recovers_still_goes_to_zune_jpeg_as_with_0_4_7() {
+    use rusty_jpeg::decode::Warning;
+    let rgb = DynamicImage::ImageRgba8(rgba(64, 64)).to_rgb8();
+    let jpg = jpeg_bytes(64, 64, ExtendedColorType::Rgb8, rgb.as_raw(), 90).unwrap();
+    // Only the end-of-image marker missing.
+    let no_eoi = &jpg[..jpg.len() - 2];
+    assert!(rusty_warnings(no_eoi).contains(&Warning::Truncated));
+    assert_eq!(jpeg_reads_with_rusty_jpeg(no_eoi), Some(false));
+    assert_eq!(load(no_eoi).unwrap(), image::load_from_memory_with_format(no_eoi, ImageFormat::Jpeg).unwrap());
+    // Entropy-coded data of all one bits: no Huffman code is all ones.
+    let (_, data) = first_scan(&jpg);
+    let mut bad_code = jpg.clone();
+    for i in (data + 8..data + 40).step_by(2) {
+        bad_code[i] = 0xFF;
+        bad_code[i + 1] = 0x00;
+    }
+    assert!(rusty_warnings(&bad_code).contains(&Warning::BadHuffmanCode));
+    assert_eq!(jpeg_reads_with_rusty_jpeg(&bad_code), Some(false));
+    if let Ok(theirs) = image::load_from_memory_with_format(&bad_code, ImageFormat::Jpeg) {
+        assert_eq!(load(&bad_code).unwrap(), theirs);
+    }
+}
+
+/// Stray bytes between two segments: rusty_jpeg 0.4.7 skipped them without a word, and 0.4.14 (which
+/// now reports them) still reads the file, to the same picture as the intact one.
+#[test]
+fn a_jpeg_with_stray_bytes_stays_with_rusty_jpeg_as_with_0_4_7() {
+    use rusty_jpeg::decode::Warning;
+    let rgb = DynamicImage::ImageRgba8(rgba(64, 64)).to_rgb8();
+    let jpg = jpeg_bytes(64, 64, ExtendedColorType::Rgb8, rgb.as_raw(), 90).unwrap();
+    let (sos, _) = first_scan(&jpg);
+    let stray = [&jpg[..sos], &[0x5A; 16][..], &jpg[sos..]].concat();
+    assert!(rusty_warnings(&stray).contains(&Warning::ExtraneousBytes));
+    assert_eq!(jpeg_reads_with_rusty_jpeg(&stray), Some(true));
+    assert_eq!(load(&stray).unwrap(), load(&jpg).unwrap());
+}
+
+/// A 12-bit DCT frame header: rusty_jpeg 0.4.14 reads it (two bytes a sample), 0.4.7 refused it.
+/// FilmCraft keeps 0.4.7's route (zune-jpeg, or the header read through `image`), so no 16-bit
+/// samples land in an 8-bit RGB picture.
+#[test]
+fn a_12_bit_jpeg_goes_to_zune_jpeg_as_with_0_4_7() {
+    let rgb = DynamicImage::ImageRgba8(rgba(16, 16)).to_rgb8();
+    let mut jpg = jpeg_bytes(16, 16, ExtendedColorType::Rgb8, rgb.as_raw(), 90).unwrap();
+    // SOF0's precision byte to 12 and the marker to SOF1 (extended sequential, where 12 bits is legal).
+    let sof = jpg.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap();
+    jpg[sof + 1] = 0xC1;
+    jpg[sof + 4] = 12;
+    let mut dec = rusty_jpeg::decode::Decoder::new(&jpg[..]);
+    if dec.read_info().is_ok() {
+        assert_eq!(dec.frame_header().unwrap().precision, 12);
+    }
+    assert_eq!(jpeg_reads_with_rusty_jpeg(&jpg), Some(false));
+    assert!(jpeg_info(&jpg).is_err());
+    match (load(&jpg), image::load_from_memory_with_format(&jpg, ImageFormat::Jpeg)) {
+        (Ok(ours), Ok(theirs)) => assert_eq!(ours, theirs),
+        (ours, theirs) => assert!(ours.is_err() && theirs.is_err(), "ours {:?}, image {:?}", ours.is_ok(), theirs.is_ok()),
+    }
+}
+
 fn crc32(bytes: &[u8]) -> u32 {
     let mut c = !0u32;
     for &b in bytes {
