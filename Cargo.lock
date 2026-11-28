@@ -5613,27 +5613,27 @@ dependencies = [
 
 [[package]]
 name = "rff-core"
-version = "0.6.3"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6635a8c80323c1a86b50d88b36d93f0df632e5af823783ecb9761fa5989ec8e8"
+checksum = "198006cd782eee2c6013e151c22401d3943fbdd05b5ccd67b208dfff8a6f7563"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "rff-format"
-version = "0.6.3"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2eb7399b2b6fe6ceee95e6011f45b7657dc66a51258e1e729be86c810bc21ea0"
+checksum = "d01aa2bc256c97b1943ec98f6e403a350a2c6137cbf695197e45eccc5bc09209"
 dependencies = [
  "rff-core",
 ]
 
 [[package]]
 name = "rff-format-ogg"
-version = "0.6.3"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "892c31a8f406bf52d0baabcdf9f6b617ac77280767c612d003a9c6d97132fa34"
+checksum = "67d8892d474bf55dc8ac75ea58f15c3d92c5a260c098acfd54e5d7be690969c6"
 dependencies = [
  "rff-core",
  "rff-format",
@@ -5907,9 +5907,9 @@ checksum = "8acfb69e58b5082d511451aae511dd1b1d0fe693e54ddb29535b480ac48bf8b9"
 
 [[package]]
 name = "rusty_aac"
-version = "2.1.6"
+version = "2.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "14ac298203e6a625fa1cc37e33d6f245824bda8f1ef4541ffb6b9b2646c9309b"
+checksum = "4acb2ed3ca485ac7d9e141756f5d9a010ab351635a99ab49980f9e411c5686ed"
 
 [[package]]
 name = "rusty_alloc"
