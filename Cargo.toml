@@ -19,7 +19,7 @@ rusty_alloc-api = "2.2.7"
 # encode from mono to 5.1 (rusty_aac's streaming encoder, in place of craft-audio's; 2.3.0). ALAC stays on craft-audio: there is no house ALAC decoder yet.
 rusty_mp3 = "1.2.2"
 rusty_flac = "0.5.2"
-rusty_vorbis = "0.1.2"
+rusty_vorbis = "0.1.5"
 rusty_aac = "2.3.0"
 rusty-opus = "1.1.1"
 # Ogg demuxing (Remade With Rust remade_ffmpeg_rs family), 0.9.1: the Ogg reader's source is 0.6.3's;

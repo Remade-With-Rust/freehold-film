@@ -5990,9 +5990,9 @@ dependencies = [
 
 [[package]]
 name = "rusty_vorbis"
-version = "0.1.2"
+version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "99b79a70d038e0cecf397375b4320258c77d037c64c2b538d64a1d27f1b3e8bc"
+checksum = "60f246b6710d5814a5bded49919e4e10a201b54f4fbc1029cd125dfa83c41d1b"
 
 [[package]]
 name = "rusty_webp"
