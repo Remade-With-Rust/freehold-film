@@ -134,6 +134,11 @@ fn drain_mp3(dec: &mut rusty_mp3::Mp3Decoder, mut f: impl FnMut(&[f32], usize) -
 impl HouseDecoder for Mp3Packets {
     fn decode(&mut self, packet: &[u8]) -> Result<Vec<Vec<f32>>> {
         self.dec.push(packet);
+        // A demuxer hands over whole frames, one packet each. rusty_mp3 1.2 frames raw bytes the
+        // way rff-format-mp3 does and holds a frame until the header after it arrives; marking the
+        // end of the data after each packet takes the packet's frame now (as the last frame of the
+        // data), so a packet decodes to its own samples, in step with its timestamp, as with 1.0.
+        self.dec.flush();
         let mut out: Vec<Vec<f32>> = Vec::new();
         let n = drain_mp3(&mut self.dec, |s, ch| {
             let p = planar_from_interleaved(s, ch);
