@@ -67,7 +67,7 @@ fn samples_are_the_jpeg_decoders_exactly() {
         // House build: the tile is decoded by rusty_jpeg, the oracle here is image's zune-jpeg. The
         // two round the IDCT and colour conversion differently, by a level or so; the layout and
         // the sample count are the decoder's exactly.
-        assert_eq!(filmcraft_picture::jpeg_reads_with_rusty_jpeg(&jpeg), Some(true), "spp {spp}");
+        assert_eq!(filmcraft_picture::jpeg_warnings(&jpeg).unwrap().unwrap(), vec![], "spp {spp}: intact");
         let got = Dng::parse(&f).unwrap().raw().unwrap().data;
         assert_eq!(got.len(), want.len(), "spp {spp}");
         let worst = got.iter().zip(&want).map(|(a, b)| (i32::from(*a) - i32::from(*b)).abs()).max().unwrap();

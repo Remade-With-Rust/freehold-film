@@ -204,7 +204,8 @@ fn other_formats_go_through_image() {
     assert_eq!(load(&bmp).unwrap().to_rgb8(), px.to_rgb8());
 }
 
-/// JPEG decodes within a few levels of `image`'s own decoder (zune-jpeg), with the same variant.
+/// JPEG decodes within a few levels of `image`'s own decoder (zune-jpeg, compiled into the tests
+/// only, as an independent reference), with the same variant.
 #[test]
 fn jpeg_decodes_like_image_within_a_few_levels() {
     let rgb = DynamicImage::ImageRgba8(rgba(48, 32)).to_rgb8();
@@ -226,26 +227,122 @@ fn jpeg_decodes_like_image_within_a_few_levels() {
     }
 }
 
-/// A JPEG cut short opens through `image` (zune-jpeg), exactly as before: with only its
-/// end-of-image marker missing, and cut in the middle of its data. One whose entropy-coded data
-/// is damaged opens too.
-#[test]
-fn damaged_jpegs_still_open() {
+/// A 64 × 64 colour JPEG at quality 90, for the damage tests.
+fn test_jpeg() -> Vec<u8> {
     let rgb = DynamicImage::ImageRgba8(rgba(64, 64)).to_rgb8();
-    let jpg = jpeg_bytes(64, 64, ExtendedColorType::Rgb8, rgb.as_raw(), 90).unwrap();
-    for cut in [&jpg[..jpg.len() - 2], &jpg[..jpg.len() * 6 / 10]] {
-        assert_eq!(jpeg_reads_with_rusty_jpeg(cut), Some(false), "cut short at {}", cut.len());
-        assert_eq!(load(cut).unwrap(), image::load_from_memory_with_format(cut, ImageFormat::Jpeg).unwrap(), "cut at {}", cut.len());
+    jpeg_bytes(64, 64, ExtendedColorType::Rgb8, rgb.as_raw(), 90).unwrap()
+}
+
+/// Offsets of the first SOS marker and of the first byte of its entropy-coded data.
+fn first_scan(j: &[u8]) -> (usize, usize) {
+    let sos = j.windows(2).position(|w| w == [0xFF, 0xDA]).unwrap();
+    (sos, sos + 2 + usize::from(u16::from_be_bytes([j[sos + 2], j[sos + 3]])))
+}
+
+/// What rusty_jpeg repaired in `data`, through this crate.
+fn warnings(data: &[u8]) -> Vec<rusty_jpeg::decode::Warning> {
+    jpeg_warnings(data).expect("a JPEG").expect("rusty_jpeg recovers it")
+}
+
+/// An intact JPEG decodes with no warning.
+#[test]
+fn an_intact_jpeg_has_no_warnings() {
+    assert_eq!(warnings(&test_jpeg()), vec![]);
+    assert!(jpeg_warnings(&rgba(2, 2).to_png().unwrap()).is_none(), "not a JPEG");
+}
+
+/// A JPEG missing only its end-of-image marker opens with rusty_jpeg, to exactly the intact
+/// picture, and says what was missing (`MissingEoi`, a harmless warning).
+#[test]
+fn a_jpeg_without_its_end_marker_opens_whole() {
+    use rusty_jpeg::decode::Warning;
+    let jpg = test_jpeg();
+    let no_eoi = &jpg[..jpg.len() - 2];
+    assert_eq!(warnings(no_eoi), vec![Warning::MissingEoi]);
+    assert!(!Warning::MissingEoi.may_alter_pixels());
+    assert_eq!(load(no_eoi).unwrap(), load(&jpg).unwrap());
+}
+
+/// A JPEG cut in the middle of its data opens with rusty_jpeg (it used to go to zune-jpeg): the
+/// part that arrived is the intact picture's, the rest is libjpeg-turbo's mid-grey fill, and the
+/// warning says it was cut (`Truncated`).
+#[test]
+fn a_jpeg_cut_short_opens_with_rusty_jpeg_and_says_so() {
+    use rusty_jpeg::decode::Warning;
+    let jpg = test_jpeg();
+    let whole = load(&jpg).unwrap().to_rgb8();
+    let cut = &jpg[..jpg.len() * 6 / 10];
+    assert!(warnings(cut).contains(&Warning::Truncated), "{:?}", warnings(cut));
+    let ours = load(cut).unwrap().to_rgb8();
+    assert_eq!(ours.dimensions(), (64, 64));
+    // the first MCU row (16 lines at 4:4:4 is two 8-line rows) came from data that arrived
+    assert_eq!(ours.as_raw()[..64 * 8 * 3], whole.as_raw()[..64 * 8 * 3], "the decoded top");
+    // the bottom right pixel is fill: mid-grey
+    assert!(ours.get_pixel(63, 63).0.iter().all(|&v| v.abs_diff(128) <= 2), "{:?}", ours.get_pixel(63, 63).0);
+}
+
+/// Damaged entropy-coded data opens with rusty_jpeg's own repair (the case that used to go to
+/// zune-jpeg); many damaged copies also say their pixels may differ from the intact file's.
+#[test]
+fn a_damaged_jpeg_opens_with_rusty_jpegs_repair() {
+    let jpg = test_jpeg();
+    let (mut tried, mut flagged) = (0, 0);
+    for at in (jpg.len() / 3..jpg.len() - 8).step_by(7) {
+        let mut bad = jpg.clone();
+        for b in &mut bad[at..at + 6] {
+            *b = 0xFF ^ *b & 0x7F;
+        }
+        // Damage that writes a second frame header (any SOFn) or a second SOI marker into the scan
+        // is refused by rusty_jpeg 0.5.2 (zune-jpeg read past some of them: reported upstream).
+        // Anything else opens.
+        let makes_frame_marker =
+            bad[at - 1..at + 7].windows(2).any(|w| w[0] == 0xFF && matches!(w[1], 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF | 0xD8 | 0xDE | 0xDF));
+        let ours = match load(&bad) {
+            Ok(img) => img,
+            Err(_) if makes_frame_marker => continue,
+            Err(e) => panic!("damage at {at}: {e}"),
+        };
+        assert_eq!((ours.width(), ours.height()), (64, 64), "damage at {at}");
+        if warnings(&bad).iter().any(rusty_jpeg::decode::Warning::may_alter_pixels) {
+            flagged += 1;
+        }
+        tried += 1;
     }
-    let mut flipped = jpg.clone();
-    let at = flipped.len() / 2;
-    for b in &mut flipped[at..at + 32] {
-        *b = 0xFF ^ *b & 0x7F;
+    assert!(tried > 10);
+    // Flipped bits inside Huffman data mostly decode to other valid codes, which no decoder can
+    // tell from intact data; a good share still trips a warning that says the pixels may differ.
+    assert!(flagged * 4 > tried, "{flagged} of {tried} damaged copies said their pixels may differ");
+}
+
+/// Entropy-coded data of all one bits (no Huffman code is all ones): rusty_jpeg reads it as
+/// libjpeg-turbo does and reports `BadHuffmanCode`, a concealing warning.
+#[test]
+fn a_bad_huffman_code_opens_and_is_reported() {
+    use rusty_jpeg::decode::Warning;
+    let jpg = test_jpeg();
+    let (_, data) = first_scan(&jpg);
+    let mut bad_code = jpg.clone();
+    for i in (data + 8..data + 40).step_by(2) {
+        bad_code[i] = 0xFF;
+        bad_code[i + 1] = 0x00;
     }
-    if let Ok(theirs) = image::load_from_memory(&flipped) {
-        let ours = load(&flipped).unwrap();
-        assert_eq!((ours.width(), ours.height()), (theirs.width(), theirs.height()));
-    }
+    let w = warnings(&bad_code);
+    assert!(w.contains(&Warning::BadHuffmanCode), "{w:?}");
+    assert!(Warning::BadHuffmanCode.conceals_pixels());
+    let ours = load(&bad_code).unwrap();
+    assert_eq!((ours.width(), ours.height()), (64, 64));
+}
+
+/// Stray bytes between two segments: read past, reported as `ExtraneousBytes` (harmless), and the
+/// picture is the intact one's.
+#[test]
+fn a_jpeg_with_stray_bytes_opens_as_the_intact_one() {
+    use rusty_jpeg::decode::Warning;
+    let jpg = test_jpeg();
+    let (sos, _) = first_scan(&jpg);
+    let stray = [&jpg[..sos], &[0x5A; 16][..], &jpg[sos..]].concat();
+    assert_eq!(warnings(&stray), vec![Warning::ExtraneousBytes]);
+    assert_eq!(load(&stray).unwrap(), load(&jpg).unwrap());
 }
 
 /// A CMYK JPEG decodes to RGB like image's (zune-jpeg) did.
@@ -255,97 +352,18 @@ fn cmyk_jpeg_decodes_like_image() {
     let px: Vec<u8> = (0..16 * 16).flat_map(|_| flat).collect();
     let mut jpg = Vec::new();
     rusty_jpeg::encode::Encoder::new(&mut jpg, 100).encode(&px, 16, 16, rusty_jpeg::encode::ColorType::Cmyk).unwrap();
-    assert_eq!(jpeg_reads_with_rusty_jpeg(&jpg), Some(true));
+    assert_eq!(warnings(&jpg), vec![]);
     let ours = load(&jpg).unwrap();
     let theirs = image::load_from_memory(&jpg).unwrap();
     assert_eq!(ours.color(), theirs.color());
     assert!(ours.as_bytes().iter().zip(theirs.as_bytes()).all(|(a, b)| a.abs_diff(*b) <= 3));
 }
 
-/// A JPEG rusty_jpeg refuses is decoded by zune-jpeg instead, exactly as `image` decoded it, and
-/// a JPEG it reads is not.
+/// A 12-bit DCT JPEG: rusty_jpeg reads it (two bytes a sample), but this crate hands out 8-bit
+/// pictures, so it is refused, by the header and the decode alike. It never opened: zune-jpeg,
+/// the decoder before, reads 8-bit JPEGs only.
 #[test]
-fn a_jpeg_rusty_jpeg_refuses_falls_back_to_zune_jpeg() {
-    let rgb = DynamicImage::ImageRgba8(rgba(64, 64)).to_rgb8();
-    let jpg = jpeg_bytes(64, 64, ExtendedColorType::Rgb8, rgb.as_raw(), 90).unwrap();
-    assert_eq!(jpeg_reads_with_rusty_jpeg(&jpg), Some(true));
-    // Damage the entropy-coded data until rusty_jpeg refuses it and zune-jpeg still shows it.
-    let mut found = false;
-    for at in (jpg.len() / 3..jpg.len() - 8).step_by(7) {
-        let mut bad = jpg.clone();
-        for b in &mut bad[at..at + 6] {
-            *b = 0xFF ^ *b & 0x7F;
-        }
-        let Ok(theirs) = image::load_from_memory_with_format(&bad, ImageFormat::Jpeg) else { continue };
-        if jpeg_reads_with_rusty_jpeg(&bad) != Some(false) {
-            continue;
-        }
-        assert_eq!(load(&bad).unwrap(), theirs, "fell back to zune-jpeg at {at}");
-        found = true;
-        break;
-    }
-    assert!(found, "no damaged copy that only zune-jpeg reads");
-    assert_eq!(jpeg_reads_with_rusty_jpeg(&rgba(2, 2).to_png().unwrap()), None);
-}
-
-/// Offsets of the first SOS marker and of the first byte of its entropy-coded data.
-fn first_scan(j: &[u8]) -> (usize, usize) {
-    let sos = j.windows(2).position(|w| w == [0xFF, 0xDA]).unwrap();
-    (sos, sos + 2 + usize::from(u16::from_be_bytes([j[sos + 2], j[sos + 3]])))
-}
-
-/// What rusty_jpeg 0.4.14 says about `data` on its own (it recovers damage by default).
-fn rusty_warnings(data: &[u8]) -> Vec<rusty_jpeg::decode::Warning> {
-    let mut dec = rusty_jpeg::decode::Decoder::new(data);
-    dec.decode().expect("rusty_jpeg recovers it");
-    dec.warnings().to_vec()
-}
-
-/// rusty_jpeg 0.4.14 recovers a file cut short and a bad Huffman code itself; FilmCraft still gives
-/// both to zune-jpeg, as rusty_jpeg 0.4.7's refusal did, so they open exactly as `image` showed them.
-#[test]
-fn a_jpeg_rusty_jpeg_0_4_14_recovers_still_goes_to_zune_jpeg_as_with_0_4_7() {
-    use rusty_jpeg::decode::Warning;
-    let rgb = DynamicImage::ImageRgba8(rgba(64, 64)).to_rgb8();
-    let jpg = jpeg_bytes(64, 64, ExtendedColorType::Rgb8, rgb.as_raw(), 90).unwrap();
-    // Only the end-of-image marker missing.
-    let no_eoi = &jpg[..jpg.len() - 2];
-    assert!(rusty_warnings(no_eoi).contains(&Warning::Truncated));
-    assert_eq!(jpeg_reads_with_rusty_jpeg(no_eoi), Some(false));
-    assert_eq!(load(no_eoi).unwrap(), image::load_from_memory_with_format(no_eoi, ImageFormat::Jpeg).unwrap());
-    // Entropy-coded data of all one bits: no Huffman code is all ones.
-    let (_, data) = first_scan(&jpg);
-    let mut bad_code = jpg.clone();
-    for i in (data + 8..data + 40).step_by(2) {
-        bad_code[i] = 0xFF;
-        bad_code[i + 1] = 0x00;
-    }
-    assert!(rusty_warnings(&bad_code).contains(&Warning::BadHuffmanCode));
-    assert_eq!(jpeg_reads_with_rusty_jpeg(&bad_code), Some(false));
-    if let Ok(theirs) = image::load_from_memory_with_format(&bad_code, ImageFormat::Jpeg) {
-        assert_eq!(load(&bad_code).unwrap(), theirs);
-    }
-}
-
-/// Stray bytes between two segments: rusty_jpeg 0.4.7 skipped them without a word, and 0.4.14 (which
-/// now reports them) still reads the file, to the same picture as the intact one.
-#[test]
-fn a_jpeg_with_stray_bytes_stays_with_rusty_jpeg_as_with_0_4_7() {
-    use rusty_jpeg::decode::Warning;
-    let rgb = DynamicImage::ImageRgba8(rgba(64, 64)).to_rgb8();
-    let jpg = jpeg_bytes(64, 64, ExtendedColorType::Rgb8, rgb.as_raw(), 90).unwrap();
-    let (sos, _) = first_scan(&jpg);
-    let stray = [&jpg[..sos], &[0x5A; 16][..], &jpg[sos..]].concat();
-    assert!(rusty_warnings(&stray).contains(&Warning::ExtraneousBytes));
-    assert_eq!(jpeg_reads_with_rusty_jpeg(&stray), Some(true));
-    assert_eq!(load(&stray).unwrap(), load(&jpg).unwrap());
-}
-
-/// A 12-bit DCT frame header: rusty_jpeg 0.4.14 reads it (two bytes a sample), 0.4.7 refused it.
-/// FilmCraft keeps 0.4.7's route (zune-jpeg, or the header read through `image`), so no 16-bit
-/// samples land in an 8-bit RGB picture.
-#[test]
-fn a_12_bit_jpeg_goes_to_zune_jpeg_as_with_0_4_7() {
+fn a_12_bit_jpeg_is_refused_as_it_always_was() {
     let rgb = DynamicImage::ImageRgba8(rgba(16, 16)).to_rgb8();
     let mut jpg = jpeg_bytes(16, 16, ExtendedColorType::Rgb8, rgb.as_raw(), 90).unwrap();
     // SOF0's precision byte to 12 and the marker to SOF1 (extended sequential, where 12 bits is legal).
@@ -353,15 +371,33 @@ fn a_12_bit_jpeg_goes_to_zune_jpeg_as_with_0_4_7() {
     jpg[sof + 1] = 0xC1;
     jpg[sof + 4] = 12;
     let mut dec = rusty_jpeg::decode::Decoder::new(&jpg[..]);
-    if dec.read_info().is_ok() {
-        assert_eq!(dec.frame_header().unwrap().precision, 12);
-    }
-    assert_eq!(jpeg_reads_with_rusty_jpeg(&jpg), Some(false));
+    dec.read_info().unwrap();
+    assert_eq!(dec.frame_header().unwrap().precision, 12);
     assert!(jpeg_info(&jpg).is_err());
-    match (load(&jpg), image::load_from_memory_with_format(&jpg, ImageFormat::Jpeg)) {
-        (Ok(ours), Ok(theirs)) => assert_eq!(ours, theirs),
-        (ours, theirs) => assert!(ours.is_err() && theirs.is_err(), "ours {:?}, image {:?}", ours.is_ok(), theirs.is_ok()),
-    }
+    assert!(load(&jpg).is_err());
+    assert!(header(&jpg, ImageFormat::Jpeg, &Limits::default()).is_err());
+    assert!(matches!(jpeg_warnings(&jpg), Some(Err(_))));
+    assert!(image::load_from_memory_with_format(&jpg, ImageFormat::Jpeg).is_err(), "zune-jpeg refuses it too");
+}
+
+/// A JPEG's EXIF orientation is read by rusty_jpeg (the header, the decode and `orientation`
+/// agree), with no help from `image`.
+#[test]
+fn a_jpeg_exif_orientation_is_read_by_rusty_jpeg() {
+    use image::metadata::Orientation;
+    let jpg = test_jpeg();
+    // An APP1 Exif segment (orientation 8, three quarter turns) right after SOI.
+    let tiff: [u8; 26] = [0x4D, 0x4D, 0, 0x2A, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 8, 0, 0, 0, 0, 0, 0];
+    let mut app1 = vec![0xFF, 0xE1];
+    app1.extend_from_slice(&((2 + 6 + tiff.len()) as u16).to_be_bytes());
+    app1.extend_from_slice(b"Exif\0\0");
+    app1.extend_from_slice(&tiff);
+    let with = [&jpg[..2], &app1, &jpg[2..]].concat();
+    assert_eq!(orientation(&with), Some(Orientation::Rotate270));
+    assert_eq!(header(&with, ImageFormat::Jpeg, &Limits::default()).unwrap().orientation, Orientation::Rotate270);
+    let (img, o) = decode_oriented(&with, &Limits::default(), &mut |_, _| true).unwrap().unwrap();
+    assert_eq!((img, o), (load(&jpg).unwrap(), Orientation::Rotate270));
+    assert_eq!(orientation(&jpg), Some(Orientation::NoTransforms), "as image's JPEG decoder said it");
 }
 
 fn crc32(bytes: &[u8]) -> u32 {

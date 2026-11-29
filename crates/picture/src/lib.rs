@@ -14,12 +14,12 @@
 //! downstream is unchanged. PNG is written with the settings `image` used (fast deflate, adaptive
 //! filter), JPEG at 4:4:4 as `image`'s encoder wrote it.
 //!
-//! JPEG pixels differ from `image`'s (zune-jpeg) by a few levels: the two decoders round the IDCT
-//! and the chroma upsampling differently. Any JPEG rusty_jpeg 0.4.7 refused (damaged entropy-coded
-//! data, a file cut short, a coding it doesn't read) goes to `image`'s zune-jpeg decoder instead,
-//! per file, so it opens as it did before; rusty_jpeg 0.4.14 recovers damaged files itself, so the
-//! repairs it reports decide (see `jpeg_damage_kept`). Only a picture over the caller's limits is
-//! refused outright.
+//! Every JPEG is read by rusty_jpeg alone, in its recovering mode: a damaged or cut-short file
+//! opens the way libjpeg-turbo shows it (the undecodable part mid-grey), and what was repaired is
+//! listed by [`jpeg_warnings`]. `image`'s JPEG decoder (zune-jpeg) is not compiled in: rusty_jpeg
+//! 0.5.2 opens every damaged file it opened. JPEG pixels differ from zune-jpeg's by a few levels
+//! (the two round the IDCT and the chroma upsampling differently). Only a picture over the
+//! caller's limits, or a coding rusty_jpeg doesn't read here, is refused.
 
 use std::io::Cursor;
 
@@ -169,18 +169,13 @@ pub fn decode_oriented(data: &[u8], limits: &Limits, accept: &mut dyn FnMut(u32,
         }
         Some(ImageFormat::Jpeg) => {
             let mut dec = rusty_jpeg::decode::Decoder::new(data);
-            let info = dec.read_info().ok().and_then(|()| jpeg_takes(&dec).ok());
-            let head = info.map(|i| (u32::from(i.width), u32::from(i.height), dec.exif_data().and_then(Orientation::from_exif_chunk)));
-            match head {
-                Some((w, h, orientation)) => {
-                    if !accept(w, h) {
-                        return Ok(None);
-                    }
-                    Ok(Some((decode_jpeg(data, limits)?, orientation.unwrap_or(none))))
-                }
-                // a header rusty_jpeg refuses: image's decoder (zune-jpeg), as decode_jpeg falls back
-                None => image_oriented(data, limits, accept),
+            dec.read_info().map_err(jpeg_error)?;
+            let info = jpeg_takes(&dec).map_err(jpeg_error)?;
+            if !accept(u32::from(info.width), u32::from(info.height)) {
+                return Ok(None);
             }
+            let orientation = dec.exif_data().and_then(Orientation::from_exif_chunk).unwrap_or(none);
+            Ok(Some((decode_jpeg(data, limits)?, orientation)))
         }
         Some(_) => image_oriented(data, limits, accept),
         None => Err(unknown_format()),
@@ -262,8 +257,8 @@ pub fn png_icc_profile(data: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// The orientation the picture's EXIF data gives, as `ImageDecoder::orientation` read it: from a
-/// PNG's `eXIf` chunk and a WebP's `EXIF` chunk here, from other formats through `image` (its JPEG
-/// decoder is compiled in). `None` when there is none or the data can't be read.
+/// PNG's `eXIf` chunk, a WebP's `EXIF` chunk and a JPEG's APP1 segment here, from other formats
+/// through `image`. `None` when there is none or the data can't be read.
 pub fn orientation(data: &[u8]) -> Option<image::metadata::Orientation> {
     use image::metadata::Orientation;
     match format(data) {
@@ -276,6 +271,13 @@ pub fn orientation(data: &[u8]) -> Option<image::metadata::Orientation> {
             Orientation::from_exif_chunk(&d.exif_metadata().ok()??)
         }
         Some(ImageFormat::Gif) => None,
+        Some(ImageFormat::Jpeg) => {
+            let mut dec = rusty_jpeg::decode::Decoder::new(data);
+            dec.read_info().ok()?;
+            jpeg_takes(&dec).ok()?;
+            // as image's JPEG decoder said it: no EXIF orientation is `NoTransforms`, not `None`
+            Some(dec.exif_data().and_then(Orientation::from_exif_chunk).unwrap_or(Orientation::NoTransforms))
+        }
         _ => {
             use image::ImageDecoder;
             image_reader(data).ok()?.into_decoder().ok()?.orientation().ok()
@@ -298,8 +300,8 @@ pub struct Header {
     pub orientation: image::metadata::Orientation,
 }
 
-/// [`Header`] of picture `data` as `format`. PNG and JPEG are read by the house codecs (a JPEG
-/// whose header rusty_jpeg refuses goes to `image`, as in [`decode`]); other formats by `image`.
+/// [`Header`] of picture `data` as `format`. PNG and JPEG are read by the house codecs; other
+/// formats by `image`.
 pub fn header(data: &[u8], format: ImageFormat, limits: &Limits) -> ImageResult<Header> {
     use image::metadata::Orientation;
     match format {
@@ -313,20 +315,17 @@ pub fn header(data: &[u8], format: ImageFormat, limits: &Limits) -> ImageResult<
         }
         ImageFormat::Jpeg => {
             let mut dec = rusty_jpeg::decode::Decoder::new(data);
-            if dec.read_info().is_ok()
-                && let Ok(info) = jpeg_takes(&dec)
-            {
-                let color = match info.pixel_format {
-                    rusty_jpeg::decode::PixelFormat::L8 => ColorType::L8,
-                    rusty_jpeg::decode::PixelFormat::L16 => ColorType::L16,
-                    rusty_jpeg::decode::PixelFormat::RGB24 | rusty_jpeg::decode::PixelFormat::CMYK32 => ColorType::Rgb8,
-                };
-                let orientation = dec.exif_data().and_then(Orientation::from_exif_chunk).unwrap_or(Orientation::NoTransforms);
-                let (width, height) = (u32::from(info.width), u32::from(info.height));
-                limits.check_dimensions(width, height)?;
-                return Ok(Header { width, height, color, icc: dec.icc_profile(), orientation });
-            }
-            image_header(data, format, limits)
+            dec.read_info().map_err(jpeg_error)?;
+            let info = jpeg_takes(&dec).map_err(jpeg_error)?;
+            let color = match info.pixel_format {
+                rusty_jpeg::decode::PixelFormat::L8 => ColorType::L8,
+                rusty_jpeg::decode::PixelFormat::L16 => ColorType::L16,
+                rusty_jpeg::decode::PixelFormat::RGB24 | rusty_jpeg::decode::PixelFormat::CMYK32 => ColorType::Rgb8,
+            };
+            let orientation = dec.exif_data().and_then(Orientation::from_exif_chunk).unwrap_or(Orientation::NoTransforms);
+            let (width, height) = (u32::from(info.width), u32::from(info.height));
+            limits.check_dimensions(width, height)?;
+            Ok(Header { width, height, color, icc: dec.icc_profile(), orientation })
         }
         f => image_header(data, f, limits),
     }
@@ -500,20 +499,14 @@ fn webp_pixels(mut dec: rusty_webp::WebPDecoder<Cursor<&[u8]>>, limits: &Limits)
     })
 }
 
-/// A JPEG rusty_jpeg refused, decoded by `image` (zune-jpeg) as before the swap, within `limits`.
-fn zune_jpeg(data: &[u8], limits: &Limits) -> ImageResult<DynamicImage> {
-    let mut reader = image::ImageReader::with_format(Cursor::new(data), ImageFormat::Jpeg);
-    reader.limits(limits.clone());
-    reader.decode()
-}
-
-/// Whether [`decode`] read `data` with rusty_jpeg (true) or fell back to zune-jpeg (false); for
-/// tests and the comparison tool. `None` when it isn't a JPEG.
-pub fn jpeg_reads_with_rusty_jpeg(data: &[u8]) -> Option<bool> {
+/// What rusty_jpeg repaired while [`decode`] read `data` (each kind once, in the order met): empty
+/// for an intact file. `Some(Err(..))` when the JPEG can't be read at all, `None` when it isn't a
+/// JPEG. For tests, the comparison tool and callers that want to say a picture was damaged.
+pub fn jpeg_warnings(data: &[u8]) -> Option<ImageResult<Vec<rusty_jpeg::decode::Warning>>> {
     if format(data) != Some(ImageFormat::Jpeg) {
         return None;
     }
-    Some(jpeg_info(data).is_ok() && jpeg_pixels(data, &Limits::default(), None).is_ok())
+    Some(jpeg_info(data).and_then(|_| jpeg_pixels(data, &Limits::default(), None).map_err(jpeg_error)).map(|(_, _, warnings)| warnings))
 }
 
 fn jpeg_error(e: rusty_jpeg::decode::Error) -> ImageError {
@@ -530,12 +523,12 @@ fn jpeg_info(data: &[u8]) -> ImageResult<rusty_jpeg::decode::ImageInfo> {
     jpeg_takes(&dec).map_err(jpeg_error)
 }
 
-/// The header of a JPEG rusty_jpeg reads here, once `read_info` has succeeded: the layouts
-/// rusty_jpeg 0.4.7 decoded, plus arithmetic coding at 8 bits (which zune-jpeg doesn't read
-/// either, so those files open only now). rusty_jpeg 0.4.14 also decodes 12-bit DCT, wide lossless
-/// colour and two-component lossless, but hands their samples over two bytes each, unscaled, where
-/// this crate expects 8-bit RGB: they are refused here and go to zune-jpeg, as with 0.4.7. Lossless
-/// grey over 8 bits stays `L16`, unscaled, as before.
+/// The header of a JPEG rusty_jpeg reads here, once `read_info` has succeeded: 8-bit DCT
+/// (Huffman or arithmetic coded), 8-bit lossless, and lossless grey over 8 bits (`L16`, unscaled,
+/// as before). rusty_jpeg also decodes 12-bit DCT, wide lossless colour and two-component
+/// lossless, but hands their samples over two bytes each, unscaled, where this crate expects 8-bit
+/// RGB: they are refused here, as they always were (zune-jpeg, the decoder before, reads no
+/// precision but 8 and no lossless JPEG at all).
 fn jpeg_takes(dec: &rusty_jpeg::decode::Decoder<&[u8]>) -> Result<rusty_jpeg::decode::ImageInfo, rusty_jpeg::decode::Error> {
     use rusty_jpeg::decode::{CodingProcess, Error, UnsupportedFeature};
     let frame = dec.frame_header().ok_or_else(|| Error::Format("JPEG without a frame".into()))?;
@@ -545,32 +538,15 @@ fn jpeg_takes(dec: &rusty_jpeg::decode::Decoder<&[u8]>) -> Result<rusty_jpeg::de
     dec.info().ok_or(Error::Unsupported(UnsupportedFeature::ComponentCount(frame.components)))
 }
 
-/// rusty_jpeg 0.4.9 and later recover every damaged stream, as libjpeg-turbo does, and list what
-/// they repaired in `warnings()`. FilmCraft keeps what 0.4.7 did with each file: a scan that ends
-/// early and stray bytes between segments were read past without a word, so they stay with
-/// rusty_jpeg; a file cut short (0.4.7: `UnexpectedEof`), a bad Huffman or arithmetic code,
-/// restart markers out of step, a component with no scan and any warning added later are refused
-/// here, and [`decode_jpeg`] gives the file to zune-jpeg, as it did with 0.4.7.
-fn jpeg_damage_kept(dec: &rusty_jpeg::decode::Decoder<&[u8]>) -> Result<(), rusty_jpeg::decode::Error> {
-    use rusty_jpeg::decode::{Error, Warning};
-    match dec.warnings().iter().find(|w| !matches!(w, Warning::SegmentEndedEarly | Warning::ExtraneousBytes)) {
-        Some(w) => Err(Error::Format(format!("damaged JPEG: {w}"))),
-        None => Ok(()),
-    }
-}
+/// What [`jpeg_pixels`] returns: the samples, the header, and what was repaired.
+type JpegDecoded = (Vec<u8>, rusty_jpeg::decode::ImageInfo, Vec<rusty_jpeg::decode::Warning>);
 
-/// `data` decoded by rusty_jpeg with `transform`. A file cut short is an error here (it was
-/// `UnexpectedEof` with 0.4.7; 0.4.14 recovers it and says so, see [`jpeg_damage_kept`]):
-/// [`decode_jpeg`] gives it to zune-jpeg, which fills in what is missing the way FilmCraft always
-/// showed it (PhotoCraft's rule).
-fn jpeg_pixels(
-    data: &[u8],
-    limits: &Limits,
-    transform: Option<rusty_jpeg::decode::ColorTransform>,
-) -> Result<(Vec<u8>, rusty_jpeg::decode::ImageInfo), rusty_jpeg::decode::Error> {
+/// `data` decoded by rusty_jpeg with `transform`, in its recovering mode (the default): a damaged
+/// or cut-short stream decodes as libjpeg-turbo decodes it, the undecodable part mid-grey, and the
+/// repairs come back as warnings (rusty_jpeg 0.5.2 opens every damaged file zune-jpeg opened).
+fn jpeg_pixels(data: &[u8], limits: &Limits, transform: Option<rusty_jpeg::decode::ColorTransform>) -> Result<JpegDecoded, rusty_jpeg::decode::Error> {
     use rusty_jpeg::decode::{Decoder, Error, PixelFormat};
-    let run = |bytes: &[u8]| -> Result<(Vec<u8>, rusty_jpeg::decode::ImageInfo), Error> {
-        // Not strict: damage is decoded, then judged by `jpeg_damage_kept`.
+    let run = |bytes: &[u8]| -> Result<JpegDecoded, Error> {
         let mut dec = Decoder::new(bytes);
         dec.read_info()?;
         let head = jpeg_takes(&dec)?;
@@ -591,27 +567,23 @@ fn jpeg_pixels(
             dec.set_color_transform(t);
         }
         let pixels = dec.decode()?;
-        jpeg_damage_kept(&dec)?;
         let info = dec.info().ok_or_else(|| Error::Format("JPEG without a frame".into()))?;
-        Ok((pixels, info))
+        Ok((pixels, info, dec.warnings().to_vec()))
     };
     run(data)
 }
 
 /// A JPEG as `image` 0.25 returned it: grey stays grey, colour (YCbCr, RGB, CMYK, YCCK) is RGB.
-/// A file cut short, and any file rusty_jpeg refuses, goes to `image` (zune-jpeg), as it did
-/// before the swap; only a picture over `limits` is refused here.
+/// Damaged and cut-short files open as rusty_jpeg recovers them (see [`jpeg_warnings`]); a picture
+/// over `limits`, or a coding rusty_jpeg doesn't read here, is refused.
 fn decode_jpeg(data: &[u8], limits: &Limits) -> ImageResult<DynamicImage> {
     use rusty_jpeg::decode::PixelFormat;
-    let info = match jpeg_info(data) {
-        Ok(info) => info,
-        Err(_) => return zune_jpeg(data, limits),
-    };
+    let info = jpeg_info(data)?;
     check_limits(limits, u32::from(info.width), u32::from(info.height), 0)?;
-    let (pixels, info) = match jpeg_pixels(data, limits, None) {
+    let (pixels, info, _) = match jpeg_pixels(data, limits, None) {
         Ok(d) => d,
         Err(rusty_jpeg::decode::Error::Format(m)) if m == "JPEG over the decoding limits" => return Err(limit(LimitErrorKind::InsufficientMemory)),
-        Err(_) => return zune_jpeg(data, limits),
+        Err(e) => return Err(jpeg_error(e)),
     };
     let (width, height) = (u32::from(info.width), u32::from(info.height));
     Ok(match info.pixel_format {

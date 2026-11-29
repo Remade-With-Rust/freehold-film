@@ -241,7 +241,7 @@ fn decode_chunk(c: &Chunk, l: &RawLayout, big_endian: bool) -> Result<Vec<u16>> 
 fn lossy_jpeg(bytes: &[u8], need: usize, spp: usize) -> Result<Vec<u16>> {
     let bad = |_| Error::Malformed("lossy JPEG tile");
     let decode = || -> Result<Vec<u16>> {
-        // rusty_jpeg (Remade With Rust), with image's zune-jpeg decoder for a tile it refuses.
+        // rusty_jpeg (Remade With Rust); a damaged tile opens as it recovers it.
         let head = filmcraft_picture::header(bytes, image::ImageFormat::Jpeg, &image::Limits::default()).map_err(bad)?;
         let channels = match head.color {
             image::ColorType::L8 => 1usize,

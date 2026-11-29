@@ -243,7 +243,7 @@ impl VideoDecoder for MjpegDecoder {
     fn decode(&mut self, sample: &[u8], pts: i64) -> Result<Vec<DecodedFrame>> {
         let sample = with_default_huffman(sample);
         // mjpa samples may contain two fields; decode the first image (field-merging lands with interlace support).
-        // rusty_jpeg (Remade With Rust), with image's zune-jpeg decoder for a sample it refuses.
+        // rusty_jpeg (Remade With Rust); a damaged sample opens as it recovers it.
         let img = filmcraft_picture::load_as(&sample, image::ImageFormat::Jpeg).map_err(|e| CodecError::Decode(e.to_string()))?;
         let rgba = img.to_rgba8();
         let (w, h) = rgba.dimensions();

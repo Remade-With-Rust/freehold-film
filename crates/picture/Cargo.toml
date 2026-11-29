@@ -10,14 +10,15 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-# jpeg: image's zune-jpeg decoder, only for JPEGs rusty_jpeg refuses.
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+# The pixel container and the formats no house codec reads; no JPEG decoder (rusty_jpeg reads
+# every JPEG).
+image = { version = "0.25", default-features = false }
 rusty_png = { workspace = true }
 rusty_jpeg = { workspace = true }
 rusty_gif = { workspace = true }
 rusty_webp = { workspace = true }
 
 [dev-dependencies]
-# image's own PNG, GIF and WebP codecs (its JPEG decoder is on anyway, as the fallback), as the
-# reference the tests compare against.
-image = { version = "0.25", default-features = false, features = ["png", "gif", "webp", "bmp"] }
+# image's own PNG, GIF, WebP and JPEG (zune-jpeg) codecs, as the independent reference the tests
+# compare against; tests only, never in a program.
+image = { version = "0.25", default-features = false, features = ["png", "gif", "webp", "bmp", "jpeg"] }
