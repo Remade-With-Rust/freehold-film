@@ -13,7 +13,7 @@ repository = "https://github.com/storytold/filmcraft"
 [workspace.dependencies]
 # Remade With Rust: pure-Rust allocator (a double free aborts instead of handing one block to
 # two owners). Each program declares it once, in apps/*/src/main.rs; libraries never do.
-rusty_alloc-api = "2.2.7"
+rusty_alloc-api = "2.6.0"
 # Remade With Rust audio codecs (pure Rust), at SoundCraft's and DeckCraft's versions, in place of
 # symphonia: MP3 (rusty_mp3), FLAC decode and encode (rusty_flac; encode also replaced craft-audio's), Vorbis (rusty_vorbis), AAC decode, and AAC
 # encode from mono to 5.1 (rusty_aac's streaming encoder, in place of craft-audio's; 2.3.0). ALAC stays on craft-audio: there is no house ALAC decoder yet.
