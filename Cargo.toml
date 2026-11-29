@@ -33,7 +33,7 @@ rff-format-ogg = "0.9.1"
 # IJG); it reads every JPEG, damaged ones in its recovering mode (0.5.2 opens every damaged file
 # image's zune-jpeg decoder opened, which is no longer compiled in). Never turn on their
 # `rusty-alloc` features: the programs declare the allocator.
-rusty_png = "0.3.2"
+rusty_png = "0.3.3"
 rusty_gif = { version = "0.1.2", default-features = false, features = ["std", "raii_no_panic", "color_quant"] }
 rusty_webp = "0.1.3"
 rusty_jpeg = "0.5.2"
