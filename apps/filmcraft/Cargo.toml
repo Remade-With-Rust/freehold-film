@@ -1,10 +1,11 @@
 [package]
 name = "filmcraft"
-description = "FilmCraft desktop app"
+description = "Freehold Film desktop app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-default-run = "filmcraft"
+default-run = "freehold-film"
+autobins = false
 build = "build.rs"
 
 [lints]
@@ -76,3 +77,7 @@ craft-update = { workspace = true }
 # graphics/probe.rs: the display drivers' names and versions, so a driver update tests the
 # graphics start again (MIT).
 winreg = "0.55"
+
+[[bin]]
+name = "freehold-film"
+path = "src/main.rs"

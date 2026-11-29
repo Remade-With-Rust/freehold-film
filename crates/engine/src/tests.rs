@@ -26,7 +26,7 @@ fn clip_ids(s: &Session, track: usize) -> Vec<u64> {
 #[test]
 fn demo_project_is_valid_and_renders() {
     let s = demo();
-    assert_eq!(s.project.name, "FilmCraft – Demo Project");
+    assert_eq!(s.project.name, "Freehold Film – Demo Project");
     let q = s.active_sequence().unwrap();
     q.check().unwrap();
     assert_eq!(q.video_tracks[0].items.len(), 6);
@@ -915,7 +915,7 @@ fn commands_are_unique_and_described() {
 fn save_and_open_roundtrip() {
     let dir = std::env::temp_dir().join(format!("fc-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("demo.fcproj").to_string_lossy().to_string();
+    let path = dir.join("demo.free-film").to_string_lossy().to_string();
     let mut s = demo();
     s.execute("file.saveAs", json!({"path": path})).unwrap();
     assert!(!s.is_dirty());

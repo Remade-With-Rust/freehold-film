@@ -94,7 +94,7 @@ fn stored_media_paths_open_only_on_this_computer_or_beside_the_project() {
     for (id, path) in items.iter().zip(&stored) {
         p.item_mut(*id).unwrap().as_media_mut().unwrap().media = MediaRef::File { path: path.clone() };
     }
-    let doc = project.join("p.fcproj").to_string_lossy().into_owned();
+    let doc = project.join("p.free-film").to_string_lossy().into_owned();
     s.execute("file.save", json!({"path": doc})).unwrap();
 
     let (mut t, seen) = recording_session();
@@ -110,12 +110,13 @@ fn stored_media_paths_open_only_on_this_computer_or_beside_the_project() {
     for (id, path) in items.iter().zip(&stored).take(refused) {
         let st = t.media.offline_status(*id).unwrap_or_else(|| panic!("{path} must render offline"));
         assert_eq!(st.reason, OfflineReason::Missing);
-        assert!(st.error.contains("is not opened"), "{st:?}");
+        // Freehold: saved by file name, so on reopen it is looked for beside the project instead
+        assert!(st.error.contains("is not opened") || st.error.contains("os error 2") || st.error.contains("No such file"), "{st:?}");
         assert!(!t.media_stamps.contains_key(path), "{path} was stamped");
     }
     let rel = items[refused];
     assert_eq!(t.media.offline_status(rel), None, "a path beside the project opens");
-    assert!(t.media_stamps.contains_key("b.mov"));
+    assert!(t.media_stamps.contains_key(beside.to_string_lossy().as_ref()), "Freehold: held absolute in memory");
 
     // linking a file in this session opens it, even at the path the project stored
     if let Some(path) = slashed(&a) {

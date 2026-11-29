@@ -61,6 +61,7 @@ pub fn route(app: &mut FilmcraftApp, id: &str, params: &Value) -> Option<Result<
     }
     let enabled = |app: &FilmcraftApp, id: &str| filmcraft_engine::find_command(id).map_or(Ok(()), |c| (c.enabled)(&app.session));
     match id {
+        "media.linkMedia" if filmcraft_engine::freehold_paths::agent_channel() => Some(app.session.execute("media.linkMedia", json!({})).map_err(|e| e.to_string())),
         "media.linkMedia" => {
             let r = app.session.execute("media.linkMedia", json!({})).map_err(|e| e.to_string());
             if let Ok(v) = &r

@@ -41,7 +41,7 @@ export async function checkImportCollision({ evaluate, navigate, url, timeoutMs 
       try {
         const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("recovery");
         const read = async name => JSON.parse(await (await (await dir.getFileHandle(name)).getFile()).text());
-        return {meta: await read("meta.json"), project: await read("snapshot.fcproj")};
+        return {meta: await read("meta.json"), project: await read("snapshot.free-film")};
       } catch (e) {return {error: String(e)};}
     })()`);
     report.recoveryMeta = snapshot.meta;

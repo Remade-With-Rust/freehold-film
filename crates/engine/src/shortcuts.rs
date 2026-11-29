@@ -56,13 +56,13 @@ pub const PANELS: &[&str] = &[
     "Color Grading",
 ];
 
-pub const DEFAULT_PRESET: &str = "FilmCraft Default";
+pub const DEFAULT_PRESET: &str = "Freehold Film Default";
 pub const PREMIERE_PRESET: &str = "Premiere Pro Compatible";
 pub const FCP_PRESET: &str = "Final Cut Pro Compatible";
 pub const AVID_PRESET: &str = "Avid Media Composer Compatible";
 pub const BUILTIN_PRESETS: [&str; 4] = [DEFAULT_PRESET, PREMIERE_PRESET, FCP_PRESET, AVID_PRESET];
 
-const FILE_FORMAT: &str = "filmcraft-keyboard-shortcuts";
+const FILE_FORMAT: &str = "freehold-film-keyboard-shortcuts";
 const DIR_NAME: &str = "Keyboard Shortcuts";
 const ACTIVE_FILE: &str = "active.json";
 
@@ -1098,7 +1098,7 @@ fn read_file(path: &Path) -> std::result::Result<PresetFile, String> {
     // FilmCraft's own format, whatever the file is called (an export may be named anything)
     let parsed = serde_json::from_slice::<PresetFile>(&bytes)
         .map_err(|e| e.to_string())
-        .and_then(|f| if f.format == FILE_FORMAT { Ok(f) } else { Err("not a FilmCraft keyboard shortcuts file".into()) });
+        .and_then(|f| if filmcraft_project::freehold::is_format(&f.format, FILE_FORMAT) { Ok(f) } else { Err("not a Freehold Film keyboard shortcuts file".into()) });
     parsed.map_err(|why| {
         // Premiere Pro's own shortcut files (#2489): say so, instead of a JSON parse error
         if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("kys")) {

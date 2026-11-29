@@ -1,6 +1,6 @@
 [package]
 name = "filmcraft-cli"
-description = "FilmCraft headless CLI and MCP server"
+description = "Freehold Film headless CLI and MCP server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,7 +9,7 @@ license.workspace = true
 workspace = true
 
 [[bin]]
-name = "filmcraft-cli"
+name = "freehold-film-cli"
 path = "src/main.rs"
 
 [features]
@@ -18,7 +18,7 @@ default = []
 whisper = ["filmcraft-engine/whisper", "filmcraft-engine/speech-download"]
 
 [dependencies]
-rusty_alloc-api = { workspace = true }
+rusty_alloc-api = { workspace = true, features = ["secure"] }
 # rusty_zlib's dense levels for every deflate in the program (the program only; see the workspace
 # manifest). Nothing calls it directly: the feature switches the process-wide default table.
 zlib-rs = { workspace = true, features = ["dense-levels"] }
