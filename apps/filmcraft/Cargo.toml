@@ -19,6 +19,9 @@ neural-voices = ["filmcraft-engine/neural-voices"]
 
 [dependencies]
 rusty_alloc-api = { workspace = true }
+# rusty_zlib's dense levels for every deflate in the program (the program only; see the workspace
+# manifest). Nothing calls it directly: the feature switches the process-wide default table.
+zlib-rs = { workspace = true, features = ["dense-levels"] }
 filmcraft-engine = { workspace = true }
 filmcraft-export = { workspace = true }
 filmcraft-project = { workspace = true }
