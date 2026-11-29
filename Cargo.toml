@@ -18,7 +18,7 @@ rusty_alloc-api = "2.2.7"
 # symphonia: MP3 (rusty_mp3), FLAC decode and encode (rusty_flac; encode also replaced craft-audio's), Vorbis (rusty_vorbis), AAC decode, and AAC
 # encode from mono to 5.1 (rusty_aac's streaming encoder, in place of craft-audio's; 2.3.0). ALAC stays on craft-audio: there is no house ALAC decoder yet.
 rusty_mp3 = "1.2.2"
-rusty_flac = "0.5.1"
+rusty_flac = "0.5.2"
 rusty_vorbis = "0.1.2"
 rusty_aac = "2.3.0"
 rusty-opus = "1.1.1"
