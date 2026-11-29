@@ -35,7 +35,7 @@ rff-format-ogg = "0.9.1"
 # `rusty-alloc` features: the programs declare the allocator.
 rusty_png = "0.3.3"
 rusty_gif = { version = "0.1.3", default-features = false, features = ["std", "raii_no_panic", "color_quant"] }
-rusty_webp = "0.1.3"
+rusty_webp = "0.2.3"
 rusty_jpeg = "0.5.2"
 # internal
 filmcraft-time = { path = "crates/time" }
